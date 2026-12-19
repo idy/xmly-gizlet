@@ -1,7 +1,7 @@
 name: xmly_gizlet
 description: "Ximalaya FM (喜马拉雅 FM) podcast & audiobook player for Gizlet handhelds."
 publish_to: 'none'
-version: 0.1.0
+version: 0.1.1
 
 environment:
   sdk: ^3.13.0
