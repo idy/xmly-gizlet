@@ -4,6 +4,7 @@ import 'package:gizlet_device_input/gizlet_device_input.dart';
 import '../audio/player_controller.dart';
 import '../models/models.dart';
 import 'handheld.dart';
+import 'input.dart';
 import 'strings.dart';
 import 'theme.dart';
 
@@ -36,7 +37,32 @@ class PlayerScreen extends StatefulWidget {
 }
 
 class _PlayerScreenState extends State<PlayerScreen> {
+  static const double _queueRowExtent = 44;
+
   bool _showQueue = false;
+  final FocusScopeNode _scope = FocusScopeNode(debugLabel: 'player');
+  ScrollController? _queueScroll;
+
+  @override
+  void dispose() {
+    _scope.dispose();
+    _queueScroll?.dispose();
+    super.dispose();
+  }
+
+  void _setQueue(bool open) {
+    if (_showQueue == open) return;
+    _queueScroll?.dispose();
+    _queueScroll = null;
+    if (open) {
+      final idx = widget.player.queueIndex;
+      _queueScroll = ScrollController(
+        initialScrollOffset: idx > 3 ? (idx - 3) * _queueRowExtent : 0,
+      );
+    }
+    setState(() => _showQueue = open);
+    ensureFocusIn(_scope);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -54,57 +80,68 @@ class _PlayerScreenState extends State<PlayerScreen> {
             : Duration.zero;
         final needAuth = p.phase == PlaybackPhase.error && p.errorCode == 'need_auth';
 
-        return Actions(
-          actions: <Type, Action<Intent>>{
-            GizletButtonIntent: CallbackAction<GizletButtonIntent>(
-              onInvoke: (intent) {
-                switch (intent.button) {
-                  case GizletButton.b:
-                    if (_showQueue) {
-                      setState(() => _showQueue = false);
-                    } else {
-                      widget.onBack();
-                    }
-                  case GizletButton.y || GizletButton.start:
-                    setState(() => _showQueue = !_showQueue);
-                  case GizletButton.x:
-                    p.cycleSpeed();
-                  case GizletButton.select:
-                    p.cycleSleepTimer();
-                  case GizletButton.l1:
-                    p.previousEpisode();
-                  case GizletButton.r1:
-                    p.nextEpisode();
-                  case GizletButton.left:
-                    if (!_showQueue) {
-                      p.skipRelative(const Duration(seconds: -15));
-                    } else {
-                      return null;
-                    }
-                  case GizletButton.right:
-                    if (!_showQueue) {
-                      p.skipRelative(const Duration(seconds: 30));
-                    } else {
-                      return null;
-                    }
-                  case GizletButton.a:
-                    if (!_showQueue) {
-                      if (needAuth) {
-                        widget.onOpenQrLogin();
-                      } else {
-                        p.togglePlayPause();
-                      }
-                    } else {
-                      return null;
-                    }
-                  default:
-                    return null;
-                }
-                return null;
-              },
-            ),
+        // Every button has one fixed job on this screen, so the on-screen
+        // controls are for touch and mouse only and never take focus; A
+        // always plays or pauses. In the queue, the D-pad and A work the
+        // list as usual.
+        return ButtonHandlers(
+          handlers: {
+            GizletButton.b: () {
+              if (_showQueue) {
+                _setQueue(false);
+              } else {
+                widget.onBack();
+              }
+              return true;
+            },
+            GizletButton.y: () {
+              _setQueue(!_showQueue);
+              return true;
+            },
+            GizletButton.start: () {
+              _setQueue(!_showQueue);
+              return true;
+            },
+            GizletButton.x: () {
+              p.cycleSpeed();
+              return true;
+            },
+            GizletButton.select: () {
+              p.cycleSleepTimer();
+              return true;
+            },
+            GizletButton.l1: () {
+              p.previousEpisode();
+              return true;
+            },
+            GizletButton.r1: () {
+              p.nextEpisode();
+              return true;
+            },
+            GizletButton.left: () {
+              if (_showQueue) return false;
+              p.skipRelative(const Duration(seconds: -15));
+              return true;
+            },
+            GizletButton.right: () {
+              if (_showQueue) return false;
+              p.skipRelative(const Duration(seconds: 30));
+              return true;
+            },
+            GizletButton.up: () => !_showQueue,
+            GizletButton.down: () => !_showQueue,
+            GizletButton.a: () {
+              if (_showQueue) return false;
+              if (needAuth) {
+                widget.onOpenQrLogin();
+              } else {
+                p.togglePlayPause();
+              }
+              return true;
+            },
           },
           child: FocusScope(
+            node: _scope,
             autofocus: true,
             child: Container(
               color: XmPalette.bg,
@@ -159,7 +196,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   Expanded(
                     child: _showQueue
                         ? _buildQueueView(p, s)
-                        : Padding(
+                        : ExcludeFocus(
+                            child: Padding(
                             padding: EdgeInsets.symmetric(
                               horizontal: width >= 900 ? 36 : 20,
                               vertical: 16,
@@ -253,8 +291,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                           if (album != null &&
                                               album.anchorName.isNotEmpty)
                                             album.anchorName,
-                                          if (p.queue.length > 1)
-                                            '${p.queueIndex + 1} / ${p.queue.length}',
+                                          if ((track?.orderNo ?? 0) > 0)
+                                            album != null && album.trackCount > 0
+                                                ? '${s.episodeNo(track!.orderNo)} / ${album.trackCount}'
+                                                : s.episodeNo(track!.orderNo),
                                         ].join(' · '),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
@@ -461,8 +501,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                             ),
                                           ),
                                           HandheldFocusCard(
-                                            onActivate: () =>
-                                                setState(() => _showQueue = true),
+                                            onActivate: () => _setQueue(true),
                                             radius: 7,
                                             padding: const EdgeInsets.symmetric(
                                               horizontal: 10,
@@ -484,6 +523,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                 ),
                               ],
                             ),
+                          ),
                           ),
                   ),
                   // Bottom control legend
@@ -526,6 +566,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   Widget _buildQueueView(XmPlayerController p, XmStrings s) {
+    final more = p.canLoadMore;
+    final count = p.queue.length + (more ? 1 : 0);
     return Column(
       children: [
         Padding(
@@ -533,7 +575,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
           child: Row(
             children: [
               Text(
-                '${s.queueTitle} (${p.queue.length})',
+                p.album != null && p.album!.trackCount > 0
+                    ? '${s.queueTitle} · ${p.album!.trackCount}${s.episodes}'
+                    : '${s.queueTitle} (${p.queue.length})',
                 style: const TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
@@ -541,73 +585,89 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 ),
               ),
               const Spacer(),
-              HandheldFocusCard(
-                onActivate: () => setState(() => _showQueue = false),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                child: Text(
-                  s.close,
-                  style: const TextStyle(fontSize: 11.5, color: XmPalette.inkSub),
-                ),
-              ),
+              HintItem('B', s.close, color: XmPalette.inkSub),
             ],
           ),
         ),
         Expanded(
-          child: ListView.separated(
-            padding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
-            itemCount: p.queue.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 6),
+          child: ListView.builder(
+            controller: _queueScroll,
+            padding: const EdgeInsets.fromLTRB(14, 2, 14, 14),
+            itemExtent: _queueRowExtent,
+            itemCount: count,
             itemBuilder: (context, i) {
+              if (i >= p.queue.length) {
+                // Reaching the end of the loaded episodes loads the next page.
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted) p.loadMoreQueue();
+                });
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Center(
+                    child: Text(
+                      s.loading,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: XmPalette.inkMuted,
+                      ),
+                    ),
+                  ),
+                );
+              }
               final item = p.queue[i];
               final isCurrent = i == p.queueIndex;
-              return HandheldFocusCard(
-                autofocus: isCurrent || (p.queueIndex < 0 && i == 0),
-                onActivate: () {
-                  p.jumpToQueueIndex(i);
-                  setState(() => _showQueue = false);
-                },
-                color: isCurrent ? XmPalette.coralTint : XmPalette.card,
-                unfocusedBorderColor: isCurrent
-                    ? XmPalette.coral
-                    : XmPalette.outline,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: 28,
-                      child: isCurrent
-                          ? EqualizerBars(active: p.isPlaying, height: 11)
-                          : Text(
-                              '${i + 1}'.padLeft(2, '0'),
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: XmPalette.inkMuted,
-                                fontFeatures: [FontFeature.tabularFigures()],
+              final number = item.orderNo > 0 ? item.orderNo : i + 1;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: HandheldFocusCard(
+                  autofocus: isCurrent || (p.queueIndex < 0 && i == 0),
+                  onActivate: () {
+                    p.jumpToQueueIndex(i);
+                    _setQueue(false);
+                  },
+                  color: isCurrent ? XmPalette.coralTint : XmPalette.card,
+                  unfocusedBorderColor: isCurrent
+                      ? XmPalette.coral
+                      : XmPalette.outline,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 34,
+                        child: isCurrent
+                            ? EqualizerBars(active: p.isPlaying, height: 11)
+                            : Text(
+                                '$number'.padLeft(2, '0'),
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: XmPalette.inkMuted,
+                                  fontFeatures: [FontFeature.tabularFigures()],
+                                ),
                               ),
-                            ),
-                    ),
-                    Expanded(
-                      child: Text(
-                        item.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w500,
-                          color: isCurrent ? XmPalette.coral : XmPalette.ink,
+                      ),
+                      Expanded(
+                        child: Text(
+                          item.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w500,
+                            color: isCurrent ? XmPalette.coral : XmPalette.ink,
+                          ),
                         ),
                       ),
-                    ),
-                    if (item.durationSec > 0)
-                      Text(
-                        formatDuration(Duration(seconds: item.durationSec)),
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: XmPalette.inkMuted,
-                          fontFeatures: [FontFeature.tabularFigures()],
+                      if (item.durationSec > 0)
+                        Text(
+                          formatDuration(Duration(seconds: item.durationSec)),
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: XmPalette.inkMuted,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               );
             },
@@ -617,6 +677,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     );
   }
 }
+
 
 class _TransportButton extends StatelessWidget {
   const _TransportButton({

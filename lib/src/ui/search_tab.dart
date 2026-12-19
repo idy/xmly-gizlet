@@ -1,12 +1,19 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../api/xm_client.dart';
+import '../environment.dart';
 import '../models/models.dart';
 import '../storage/app_store.dart';
+import 'package:gizlet_device_input/gizlet_device_input.dart';
+
 import 'handheld.dart';
+import 'input.dart';
 import 'strings.dart';
 import 'theme.dart';
 
+/// Shown when the live trending words cannot be loaded.
 const List<String> kHotKeywords = [
   '三体',
   '郭德纲',
@@ -17,17 +24,23 @@ const List<String> kHotKeywords = [
   '红楼梦',
   '睡前故事',
   '夜色钢琴曲',
-  '商业财经',
+  '盗墓笔记',
 ];
 
 const List<List<String>> _keyboardRows = [
-  ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'],
-  ['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L', '⌫'],
-  ['Z', 'X', 'C', 'V', 'B', 'N', 'M', ' ', '清空', '搜索'],
+  ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'],
+  ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'],
+  ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', '⌫'],
+  ['z', 'x', 'c', 'v', 'b', 'n', 'm', '␣', '⌧', '⏎'],
 ];
 
-/// Search tab: direct desktop input, D-pad trending chips, toggleable on-screen
-/// keyboard, and one-click Phone QR Search for effortless Chinese input.
+/// Search tab.
+///
+/// Typing Chinese on a D-pad is slow, so the on-screen keyboard is Latin and
+/// every keystroke asks Ximalaya for suggestions, which understand full
+/// pinyin (`santi` → 三体) and initials (`gdg` → 郭德纲). Phone search is the
+/// other fast path. The text field takes desktop typing and clicks only; it is
+/// left out of D-pad traversal so arrow keys never get stuck inside it.
 class SearchTab extends StatefulWidget {
   const SearchTab({
     super.key,
@@ -43,7 +56,9 @@ class SearchTab extends StatefulWidget {
   final XmClient client;
   final AppStore store;
   final XmStrings strings;
-  final String? externalKeyword;
+
+  /// A keyword pushed from the phone companion; each new value runs a search.
+  final ({String keyword, int serial})? externalKeyword;
   final ValueChanged<XmAlbum> onOpenAlbum;
   final ValueChanged<XmTrack> onPlayTrack;
   final VoidCallback onOpenPhoneSearch;
@@ -54,6 +69,15 @@ class SearchTab extends StatefulWidget {
 
 class _SearchTabState extends State<SearchTab> {
   final TextEditingController _controller = TextEditingController();
+  late final FocusNode _fieldNode = FocusNode(
+    debugLabel: 'search field',
+    skipTraversal: true,
+    canRequestFocus: !isGizletDevice(),
+  );
+  final FocusNode _firstKeyNode = FocusNode(debugLabel: 'keyboard q');
+  final FocusNode _toggleNode = FocusNode(debugLabel: 'keyboard toggle');
+  final FocusNode _firstResultNode = FocusNode(debugLabel: 'first result');
+
   bool _tracksMode = false;
   bool _showKeyboard = false;
   bool _loading = false;
@@ -62,61 +86,112 @@ class _SearchTabState extends State<SearchTab> {
   List<XmTrack> _tracks = const [];
   String _lastQuery = '';
 
+  List<String> _hotWords = kHotKeywords;
+  XmSuggestions _suggestions = const XmSuggestions();
+  String _suggestedFor = '';
+  Timer? _suggestTimer;
+  int _searchGen = 0;
+
   @override
   void initState() {
     super.initState();
+    _controller.addListener(_onTextChanged);
+    _loadHotWords();
     final ext = widget.externalKeyword;
-    if (ext != null && ext.isNotEmpty) {
-      _controller.text = ext;
-      _runSearch(ext);
-    }
+    if (ext != null) _runSearch(ext.keyword);
   }
 
   @override
   void didUpdateWidget(SearchTab oldWidget) {
     super.didUpdateWidget(oldWidget);
     final ext = widget.externalKeyword;
-    if (ext != null && ext.isNotEmpty && ext != oldWidget.externalKeyword) {
-      _controller.text = ext;
-      _runSearch(ext);
+    if (ext != null && ext.serial != oldWidget.externalKeyword?.serial) {
+      _runSearch(ext.keyword);
     }
   }
 
   @override
   void dispose() {
+    _suggestTimer?.cancel();
     _controller.dispose();
+    _fieldNode.dispose();
+    _firstKeyNode.dispose();
+    _toggleNode.dispose();
+    _firstResultNode.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadHotWords() async {
+    try {
+      final words = await widget.client.hotWords();
+      if (!mounted || words.isEmpty) return;
+      setState(() => _hotWords = words.take(12).toList());
+    } catch (_) {
+      // Keep the built-in list.
+    }
+  }
+
+  String get _text => _controller.text.trim();
+
+  /// Suggestions are shown while the typed text differs from the last search.
+  bool get _showingSuggestions =>
+      _text.isNotEmpty && _text != _lastQuery && !_loading;
+
+  void _onTextChanged() {
+    setState(() {});
+    _suggestTimer?.cancel();
+    final q = _text;
+    if (q.isEmpty || q == _lastQuery) return;
+    _suggestTimer = Timer(const Duration(milliseconds: 280), () async {
+      try {
+        final res = await widget.client.suggest(q);
+        if (!mounted || _text != q) return;
+        setState(() {
+          _suggestions = res;
+          _suggestedFor = q;
+        });
+      } catch (_) {
+        // Suggestions are best effort.
+      }
+    });
   }
 
   Future<void> _runSearch(String raw) async {
     final kw = raw.trim();
     if (kw.isEmpty) return;
-    _controller.text = kw;
+    final gen = ++_searchGen;
+    _suggestTimer?.cancel();
+    _controller.value = TextEditingValue(
+      text: kw,
+      selection: TextSelection.collapsed(offset: kw.length),
+    );
+    _fieldNode.unfocus();
     setState(() {
       _loading = true;
       _error = null;
       _lastQuery = kw;
       _showKeyboard = false;
     });
-    await widget.store.addSearchHistory(kw);
+    unawaited(widget.store.addSearchHistory(kw));
     try {
       if (_tracksMode) {
-        final res = await widget.client.searchTracks(kw, page: 1, rows: 24);
-        if (!mounted) return;
+        final res = await widget.client.searchTracks(kw, page: 1, rows: 30);
+        if (!mounted || gen != _searchGen) return;
         setState(() {
           _tracks = res.tracks;
           _loading = false;
         });
       } else {
-        final res = await widget.client.searchAlbums(kw, page: 1, rows: 24);
-        if (!mounted) return;
+        final res = await widget.client.searchAlbums(kw, page: 1, rows: 30);
+        if (!mounted || gen != _searchGen) return;
         setState(() {
           _albums = res.albums;
           _loading = false;
         });
       }
+      _focusFirstResult();
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || gen != _searchGen) return;
       setState(() {
         _error = e.toString();
         _loading = false;
@@ -124,28 +199,52 @@ class _SearchTabState extends State<SearchTab> {
     }
   }
 
-  void _pressKey(String key) {
-    if (key == '⌫') {
-      final text = _controller.text;
-      if (text.isNotEmpty) {
-        _controller.text = text.substring(0, text.length - 1);
-        setState(() {});
+  void _focusFirstResult() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_firstResultNode.context != null && _firstResultNode.canRequestFocus) {
+        _firstResultNode.requestFocus();
       }
-    } else if (key == '清空') {
-      _controller.clear();
-      setState(() {});
-    } else if (key == '搜索') {
-      _runSearch(_controller.text);
-    } else {
-      _controller.text = '${_controller.text}${key.toLowerCase()}';
-      setState(() {});
+    });
+  }
+
+  void _toggleKeyboard() {
+    setState(() => _showKeyboard = !_showKeyboard);
+    final target = _showKeyboard ? _firstKeyNode : _toggleNode;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (target.context != null) target.requestFocus();
+    });
+  }
+
+  void _pressKey(String key) {
+    final text = _controller.text;
+    switch (key) {
+      case '⌫':
+        if (text.isNotEmpty) _setText(text.substring(0, text.length - 1));
+      case '⌧':
+        _setText('');
+        setState(() {
+          _lastQuery = '';
+          _suggestions = const XmSuggestions();
+        });
+      case '⏎':
+        _runSearch(text);
+      case '␣':
+        _setText('$text ');
+      default:
+        _setText('$text$key');
     }
+  }
+
+  void _setText(String value) {
+    _controller.value = TextEditingValue(
+      text: value,
+      selection: TextSelection.collapsed(offset: value.length),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final s = widget.strings;
-    final history = widget.store.searchHistory;
 
     return Column(
       children: [
@@ -164,29 +263,70 @@ class _SearchTabState extends State<SearchTab> {
                   decoration: BoxDecoration(
                     color: XmPalette.card,
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: XmPalette.outlineBright),
+                    border: Border.all(
+                      color: _showKeyboard
+                          ? XmPalette.coral
+                          : XmPalette.outlineBright,
+                    ),
                   ),
                   alignment: Alignment.centerLeft,
-                  child: TextField(
-                    controller: _controller,
-                    style: const TextStyle(fontSize: 12.5, color: XmPalette.ink),
-                    decoration: InputDecoration(
-                      isDense: true,
-                      border: InputBorder.none,
-                      hintText: s.searchPlaceholder,
-                      hintStyle: const TextStyle(
-                        fontSize: 12,
-                        color: XmPalette.inkMuted,
+                  child: Row(
+                    children: [
+                      const Icon(Icons.search, size: 15, color: XmPalette.inkMuted),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: TextField(
+                          controller: _controller,
+                          focusNode: _fieldNode,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            color: XmPalette.ink,
+                          ),
+                          decoration: InputDecoration(
+                            isDense: true,
+                            border: InputBorder.none,
+                            hintText: s.searchPlaceholder,
+                            hintStyle: const TextStyle(
+                              fontSize: 12,
+                              color: XmPalette.inkMuted,
+                            ),
+                          ),
+                          textInputAction: TextInputAction.search,
+                          onSubmitted: _runSearch,
+                        ),
                       ),
-                    ),
-                    textInputAction: TextInputAction.search,
-                    onSubmitted: _runSearch,
+                    ],
                   ),
                 ),
               ),
               const SizedBox(width: 6),
               HandheldFocusCard(
+                focusNode: _toggleNode,
                 autofocus: true,
+                onActivate: _toggleKeyboard,
+                radius: 8,
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+                color: _showKeyboard ? XmPalette.coralTint : XmPalette.card,
+                unfocusedBorderColor:
+                    _showKeyboard ? XmPalette.coral : XmPalette.outline,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.keyboard, size: 14, color: XmPalette.ink),
+                    const SizedBox(width: 4),
+                    Text(
+                      s.keyboardToggle,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: XmPalette.ink,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+              HandheldFocusCard(
                 onActivate: widget.onOpenPhoneSearch,
                 color: XmPalette.coral,
                 focusColor: const Color(0xFFFF7A5C),
@@ -212,21 +352,6 @@ class _SearchTabState extends State<SearchTab> {
               ),
               const SizedBox(width: 6),
               HandheldFocusCard(
-                onActivate: () => setState(() => _showKeyboard = !_showKeyboard),
-                radius: 8,
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
-                color: _showKeyboard ? XmPalette.coralTint : XmPalette.card,
-                child: Text(
-                  s.keyboardToggle,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: XmPalette.ink,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              HandheldFocusCard(
                 onActivate: () {
                   setState(() => _tracksMode = !_tracksMode);
                   if (_lastQuery.isNotEmpty) _runSearch(_lastQuery);
@@ -247,161 +372,264 @@ class _SearchTabState extends State<SearchTab> {
             ],
           ),
         ),
-        if (_showKeyboard)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: const BoxDecoration(
-              color: XmPalette.rail,
-              border: Border(bottom: BorderSide(color: XmPalette.outline)),
-            ),
-            child: Column(
-              children: [
-                for (final row in _keyboardRows) ...[
-                  Row(
-                    children: [
-                      for (var i = 0; i < row.length; i++) ...[
-                        if (i > 0) const SizedBox(width: 4),
-                        Expanded(
-                          flex: row[i].length > 1 ? 2 : 1,
-                          child: HandheldFocusCard(
-                            onActivate: () => _pressKey(row[i]),
-                            radius: 6,
-                            padding: const EdgeInsets.symmetric(vertical: 6),
-                            color: row[i] == '搜索'
-                                ? XmPalette.coralTint
-                                : XmPalette.card,
-                            child: Center(
-                              child: Text(
-                                row[i] == ' ' ? '␣' : row[i],
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: row[i] == '搜索'
-                                      ? XmPalette.coral
-                                      : XmPalette.ink,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
+        if (_showKeyboard) _buildKeyboard(),
+        Expanded(child: _buildBody(s)),
+      ],
+    );
+  }
+
+  Widget _buildKeyboard() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: const BoxDecoration(
+        color: XmPalette.rail,
+        border: Border(bottom: BorderSide(color: XmPalette.outline)),
+      ),
+      // On the keyboard, B deletes a letter, and closes the keyboard once the
+      // text is empty, as on a phone keyboard.
+      child: ButtonHandlers(
+        handlers: {
+          GizletButton.b: () {
+            if (_controller.text.isNotEmpty) {
+              _pressKey('⌫');
+            } else {
+              _toggleKeyboard();
+            }
+            return true;
+          },
+        },
+        child: FocusTraversalGroup(
+        policy: ReadingOrderTraversalPolicy(),
+        child: Column(
+          children: [
+            for (var r = 0; r < _keyboardRows.length; r++) ...[
+              if (r > 0) const SizedBox(height: 3),
+              Row(
+                children: [
+                  for (var i = 0; i < _keyboardRows[r].length; i++) ...[
+                    if (i > 0) const SizedBox(width: 3),
+                    Expanded(
+                      child: _KeyCap(
+                        label: _keyboardRows[r][i],
+                        focusNode: r == 1 && i == 0 ? _firstKeyNode : null,
+                        onPress: () => _pressKey(_keyboardRows[r][i]),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ],
+          ],
+        ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBody(XmStrings s) {
+    if (_loading) {
+      return const Center(
+        child: CircularProgressIndicator(strokeWidth: 2.5, color: XmPalette.coral),
+      );
+    }
+    if (_showingSuggestions) return _buildSuggestions(s);
+    if (_error != null && _lastQuery.isNotEmpty) {
+      return Center(
+        child: HandheldFocusCard(
+          onActivate: () => _runSearch(_lastQuery),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Text('${s.networkError} · ${s.retry}'),
+        ),
+      );
+    }
+    if (_lastQuery.isEmpty) return _buildStart(s);
+    return _tracksMode ? _buildTracksList(s) : _buildAlbumsList(s);
+  }
+
+  Widget _buildSuggestions(XmStrings s) {
+    final ready = _suggestedFor == _text;
+    final kws = ready ? _suggestions.keywords : const <String>[];
+    final albums = ready ? _suggestions.albums : const <XmAlbum>[];
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
+      children: [
+        HandheldFocusCard(
+          onActivate: () => _runSearch(_text),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          color: XmPalette.coralTint,
+          child: Row(
+            children: [
+              const Icon(Icons.search, size: 14, color: XmPalette.coral),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  '${s.searchBtn} “$_text”',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: XmPalette.ink,
                   ),
-                  const SizedBox(height: 4),
+                ),
+              ),
+            ],
+          ),
+        ),
+        for (final album in albums) ...[
+          const SizedBox(height: 6),
+          HandheldFocusCard(
+            onActivate: () => widget.onOpenAlbum(album),
+            padding: const EdgeInsets.all(7),
+            child: Row(
+              children: [
+                CoverArt(url: album.cover, title: album.title, size: 38),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    album.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: XmPalette.ink,
+                    ),
+                  ),
+                ),
+                if (album.isPaid) ...[
+                  const SizedBox(width: 6),
+                  StatusTag(s.vipBadge),
+                ],
+                if (album.trackCount > 0) ...[
+                  const SizedBox(width: 6),
+                  Text(
+                    '${album.trackCount}${s.episodes}',
+                    style: const TextStyle(fontSize: 10.5, color: XmPalette.inkMuted),
+                  ),
                 ],
               ],
             ),
           ),
-        Expanded(
-          child: _loading
-              ? const Center(
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2.5,
-                    color: XmPalette.coral,
+        ],
+        if (kws.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final kw in kws.take(10))
+                HandheldFocusCard(
+                  onActivate: () => _runSearch(kw),
+                  radius: 8,
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  child: Text(
+                    kw,
+                    style: const TextStyle(fontSize: 12, color: XmPalette.ink),
                   ),
-                )
-              : _error != null
-                  ? Center(
-                      child: HandheldFocusCard(
-                        onActivate: () => _runSearch(_lastQuery),
-                        child: Text('${s.networkError} · ${s.retry}'),
+                ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildStart(XmStrings s) {
+    final history = widget.store.searchHistory;
+    return ListView(
+      padding: const EdgeInsets.all(14),
+      children: [
+        Text(
+          s.pinyinHint,
+          style: const TextStyle(fontSize: 11, color: XmPalette.inkMuted),
+        ),
+        const SizedBox(height: 12),
+        if (history.isNotEmpty) ...[
+          Row(
+            children: [
+              Text(
+                s.recentSearches,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: XmPalette.inkSub,
+                ),
+              ),
+              const Spacer(),
+              HandheldFocusCard(
+                onActivate: widget.store.clearSearchHistory,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                child: Text(
+                  s.clearHistory,
+                  style: const TextStyle(fontSize: 10.5, color: XmPalette.inkMuted),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 7,
+            runSpacing: 7,
+            children: [
+              for (final item in history)
+                HandheldFocusCard(
+                  onActivate: () => _runSearch(item),
+                  radius: 8,
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  child: Text(
+                    item,
+                    style: const TextStyle(fontSize: 12, color: XmPalette.ink),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 16),
+        ],
+        Text(
+          s.hotKeywords,
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            color: XmPalette.inkSub,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 7,
+          runSpacing: 7,
+          children: [
+            for (var i = 0; i < _hotWords.length; i++)
+              HandheldFocusCard(
+                onActivate: () => _runSearch(_hotWords[i]),
+                radius: 8,
+                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (i < 3) ...[
+                      Text(
+                        '${i + 1}',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: XmPalette.coral,
+                        ),
                       ),
-                    )
-                  : _lastQuery.isEmpty
-                      ? ListView(
-                          padding: const EdgeInsets.all(14),
-                          children: [
-                            if (history.isNotEmpty) ...[
-                              Row(
-                                children: [
-                                  Text(
-                                    s.recentSearches,
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      color: XmPalette.inkSub,
-                                    ),
-                                  ),
-                                  const Spacer(),
-                                  HandheldFocusCard(
-                                    onActivate: widget.store.clearSearchHistory,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 3,
-                                    ),
-                                    child: Text(
-                                      s.clearHistory,
-                                      style: const TextStyle(
-                                        fontSize: 10.5,
-                                        color: XmPalette.inkMuted,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 8),
-                              Wrap(
-                                spacing: 7,
-                                runSpacing: 7,
-                                children: [
-                                  for (final item in history)
-                                    HandheldFocusCard(
-                                      onActivate: () => _runSearch(item),
-                                      radius: 8,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 6,
-                                      ),
-                                      child: Text(
-                                        item,
-                                        style: const TextStyle(
-                                          fontSize: 12,
-                                          color: XmPalette.ink,
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                              const SizedBox(height: 16),
-                            ],
-                            Text(
-                              s.hotKeywords,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: XmPalette.inkSub,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Wrap(
-                              spacing: 7,
-                              runSpacing: 7,
-                              children: [
-                                for (final kw in kHotKeywords)
-                                  HandheldFocusCard(
-                                    onActivate: () => _runSearch(kw),
-                                    radius: 8,
-                                    color: XmPalette.card,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 11,
-                                      vertical: 7,
-                                    ),
-                                    child: Text(
-                                      kw,
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                        color: XmPalette.ink,
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ],
-                        )
-                      : _tracksMode
-                          ? _buildTracksList(s)
-                          : _buildAlbumsList(s),
+                      const SizedBox(width: 5),
+                    ],
+                    Text(
+                      _hotWords[i],
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: XmPalette.ink,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
         ),
       ],
     );
@@ -420,6 +648,7 @@ class _SearchTabState extends State<SearchTab> {
       itemBuilder: (context, i) {
         final album = _albums[i];
         return HandheldFocusCard(
+          focusNode: i == 0 ? _firstResultNode : null,
           onActivate: () => widget.onOpenAlbum(album),
           padding: const EdgeInsets.all(8),
           child: Row(
@@ -489,6 +718,7 @@ class _SearchTabState extends State<SearchTab> {
       itemBuilder: (context, i) {
         final track = _tracks[i];
         return HandheldFocusCard(
+          focusNode: i == 0 ? _firstResultNode : null,
           onActivate: () => widget.onPlayTrack(track),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           child: Row(
@@ -525,6 +755,10 @@ class _SearchTabState extends State<SearchTab> {
                   ],
                 ),
               ),
+              if (track.isPaid) ...[
+                const SizedBox(width: 6),
+                StatusTag(s.vipBadge),
+              ],
               if (track.durationSec > 0) ...[
                 const SizedBox(width: 8),
                 Text(
@@ -540,6 +774,38 @@ class _SearchTabState extends State<SearchTab> {
           ),
         );
       },
+    );
+  }
+}
+
+class _KeyCap extends StatelessWidget {
+  const _KeyCap({required this.label, required this.onPress, this.focusNode});
+
+  final String label;
+  final VoidCallback onPress;
+  final FocusNode? focusNode;
+
+  @override
+  Widget build(BuildContext context) {
+    final action = label == '⏎';
+    return HandheldFocusCard(
+      focusNode: focusNode,
+      onActivate: onPress,
+      radius: 5,
+      height: 27,
+      padding: EdgeInsets.zero,
+      ensureVisibleOnFocus: false,
+      color: action ? XmPalette.coralTint : XmPalette.card,
+      child: Center(
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            color: action ? XmPalette.coral : XmPalette.ink,
+          ),
+        ),
+      ),
     );
   }
 }

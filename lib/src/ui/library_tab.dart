@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../audio/player_controller.dart';
 import '../models/models.dart';
 import '../storage/app_store.dart';
 import 'handheld.dart';
@@ -12,6 +13,7 @@ class LibraryTab extends StatefulWidget {
   const LibraryTab({
     super.key,
     required this.store,
+    required this.player,
     required this.strings,
     required this.subscriptions,
     required this.likedTracks,
@@ -23,6 +25,7 @@ class LibraryTab extends StatefulWidget {
     required this.onSignOut,
     required this.onOpenAlbum,
     required this.onPlayTrack,
+    required this.onResumeEntry,
     required this.onOpenAnchor,
   });
 
@@ -38,14 +41,17 @@ class LibraryTab extends StatefulWidget {
   final VoidCallback onSignOut;
   final ValueChanged<XmAlbum> onOpenAlbum;
   final ValueChanged<XmTrack> onPlayTrack;
+  final ValueChanged<ListeningEntry> onResumeEntry;
   final ValueChanged<XmAnchor> onOpenAnchor;
+  final XmPlayerController player;
 
   @override
   State<LibraryTab> createState() => _LibraryTabState();
 }
 
 class _LibraryTabState extends State<LibraryTab> {
-  int _section = 0; // 0: subs, 1: likes, 2: anchors, 3: local
+  // 0: subscriptions, 1: liked, 2: anchors, 3: saved, 4: history.
+  late int _section = widget.store.isSignedIn ? 0 : 4;
 
   @override
   Widget build(BuildContext context) {
@@ -57,6 +63,7 @@ class _LibraryTabState extends State<LibraryTab> {
       (s.likedTracks, widget.likedTracks.length),
       (s.followedAnchors, widget.anchors.length),
       (s.localBookmarks, widget.store.localFavorites.length),
+      (s.historyTitle, widget.store.recents.length),
     ];
 
     return Column(
@@ -203,13 +210,13 @@ class _LibraryTabState extends State<LibraryTab> {
           child: Row(
             children: [
               for (var i = 0; i < sections.length; i++) ...[
-                if (i > 0) const SizedBox(width: 6),
+                if (i > 0) const SizedBox(width: 4),
                 Expanded(
                   child: HandheldFocusCard(
                     onActivate: () => setState(() => _section = i),
                     radius: 8,
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
+                      horizontal: 3,
                       vertical: 7,
                     ),
                     color: _section == i ? XmPalette.coralTint : XmPalette.card,
@@ -221,7 +228,7 @@ class _LibraryTabState extends State<LibraryTab> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: 10.5,
                           fontWeight:
                               _section == i ? FontWeight.w700 : FontWeight.w500,
                           color: _section == i ? XmPalette.ink : XmPalette.inkSub,
@@ -241,6 +248,7 @@ class _LibraryTabState extends State<LibraryTab> {
   }
 
   Widget _buildBody(XmStrings s, bool signedIn) {
+    if (_section == 4) return _buildHistory(s);
     if (_section == 3) {
       final favs = widget.store.localFavorites;
       if (favs.isEmpty) {
@@ -414,6 +422,91 @@ class _LibraryTabState extends State<LibraryTab> {
                 ),
               ),
               const Icon(Icons.chevron_right, color: XmPalette.inkMuted, size: 18),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildHistory(XmStrings s) {
+    final recents = widget.store.recents;
+    if (recents.isEmpty) {
+      return Center(
+        child: Text(s.emptyList, style: const TextStyle(color: XmPalette.inkSub)),
+      );
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(14, 2, 14, 14),
+      itemCount: recents.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 7),
+      itemBuilder: (context, i) {
+        final entry = recents[i];
+        final playing = widget.player.track?.id == entry.track.id;
+        final finished = entry.durationMs > 0 &&
+            entry.positionMs >= entry.durationMs - 8000;
+        return HandheldFocusCard(
+          onActivate: () => widget.onResumeEntry(entry),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          color: playing ? XmPalette.coralTint : XmPalette.card,
+          child: Row(
+            children: [
+              CoverArt(
+                url: entry.album.cover,
+                title: entry.album.title,
+                size: 42,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      entry.album.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: XmPalette.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      entry.track.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        color: XmPalette.inkSub,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Container(
+                      height: 2.5,
+                      color: XmPalette.outline,
+                      alignment: Alignment.centerLeft,
+                      child: FractionallySizedBox(
+                        widthFactor: finished ? 1 : entry.progress,
+                        child: Container(
+                          color: finished ? XmPalette.jade : XmPalette.coral,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                finished
+                    ? s.finishedLabel
+                    : formatDuration(Duration(milliseconds: entry.positionMs)),
+                style: TextStyle(
+                  fontSize: 10.5,
+                  color: finished ? XmPalette.jade : XmPalette.inkMuted,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
             ],
           ),
         );

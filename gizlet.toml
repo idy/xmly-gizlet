@@ -1,10 +1,10 @@
 id = "dev.idy.xmly"
 name = "Ximalaya FM"
-version = "0.1.1"
+version = "0.2.0"
 kind = "app"
 runtime = 1
 category = "app"
-description = "Listen to audiobooks, crosstalk, and podcasts from Ximalaya on your Gizlet with background playback, QR sign-in for your VIP and subscribed library, sleep timer, and phone-assisted search."
+description = "Listen to Ximalaya audiobooks, crosstalk and podcasts on your Gizlet: press A to carry on where you stopped, play through whole albums in the background, sign in by QR code for your subscriptions and VIP, and search in pinyin."
 subcategories = ["media"]
 color = "#F86442"
 icon = "store/icon.png"
@@ -12,9 +12,10 @@ pattern = "store/pattern.png"
 cover = "store/cover.png"
 screenshots = [
   "store/screen-home.png",
-  "store/screen-discover.png",
   "store/screen-album.png",
   "store/screen-player.png",
+  "store/screen-search.png",
+  "store/screen-discover.png",
 ]
 background = ["audio"]
 
@@ -22,7 +23,7 @@ background = ["audio"]
 zh-CN = "喜马拉雅 FM"
 
 [descriptions]
-zh-CN = "在 Gizlet 掌机上畅听喜马拉雅有声书、相声评书与播客。支持息屏后台播放、手机扫码登录同步订阅与 VIP 权益、定时关闭、倍速断点续播及局域网手机扫码搜书。"
+zh-CN = "在 Gizlet 掌机上听喜马拉雅有声书、相声评书和播客：按 A 从上次停下的那一秒接着听，整本书连续播放、息屏后台不停，手机扫码登录同步订阅与 VIP，拼音首字母就能搜书。"
 
 [about]
 en = "store/about.md"
@@ -30,48 +31,48 @@ zh-CN = "store/about.zh-CN.md"
 
 [[controls]]
 button = "dpad"
-action = "Move focus, or seek -15s / +30s in Now Playing"
-actions = { zh-CN = "移动焦点，或在播放页快退 15 秒 / 快进 30 秒" }
+action = "Move; in Now Playing, back 15 s / ahead 30 s"
+actions = { zh-CN = "移动；播放页左右键快退 15 秒 / 快进 30 秒" }
 
 [[controls]]
 button = "a"
-action = "Open, play, or pause"
-actions = { zh-CN = "确认打开，或在播放页播放 / 暂停" }
+action = "Open or play; play / pause in Now Playing"
+actions = { zh-CN = "打开或播放；播放页播放 / 暂停" }
 
 [[controls]]
 button = "b"
-action = "Go back"
-actions = { zh-CN = "返回上一页" }
-
-[[controls]]
-button = "x"
-action = "Cycle playback speed (0.75x–2.0x)"
-actions = { zh-CN = "切换播放倍速（0.75×–2.0×）" }
-
-[[controls]]
-button = "y"
-action = "Quick play/pause or toggle queue"
-actions = { zh-CN = "快捷播放 / 暂停，或在播放页开关队列" }
+action = "Back to where you came from"
+actions = { zh-CN = "返回上一层，回到原来的位置" }
 
 [[controls]]
 button = "l"
-action = "Previous tab, or previous episode in Now Playing"
-actions = { zh-CN = "切换上一标签页，或在播放页切上一集" }
+action = "Previous tab, album page or episode"
+actions = { zh-CN = "上一个标签页、专辑页或上一集" }
 
 [[controls]]
 button = "r"
-action = "Next tab, or next episode in Now Playing"
-actions = { zh-CN = "切换下一标签页，或在播放页切下一集" }
+action = "Next tab, album page or episode"
+actions = { zh-CN = "下一个标签页、专辑页或下一集" }
+
+[[controls]]
+button = "x"
+action = "Playback speed; episode order in an album"
+actions = { zh-CN = "切换倍速；专辑页切换正序 / 倒序" }
+
+[[controls]]
+button = "y"
+action = "Play / pause; episode queue in Now Playing"
+actions = { zh-CN = "播放 / 暂停；播放页打开播放队列" }
 
 [[controls]]
 button = "start"
-action = "Open full-screen Now Playing"
-actions = { zh-CN = "打开全屏正在播放页" }
+action = "Open Now Playing"
+actions = { zh-CN = "打开正在播放页" }
 
 [[controls]]
 button = "select"
-action = "Cycle sleep timer"
-actions = { zh-CN = "切换定时关闭" }
+action = "Sleep timer"
+actions = { zh-CN = "定时关闭" }
 
 [[packages]]
 target = "aarch64-unknown-linux-gnu"

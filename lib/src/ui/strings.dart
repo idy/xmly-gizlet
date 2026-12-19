@@ -123,6 +123,26 @@ class XmStrings {
 
   String get anchorAlbumsTitle => zh ? '主播全部专辑' : 'Anchor Albums';
 
+  String episodeNo(int n) => zh ? '第 $n 集' : 'Ep $n';
+  String get vipAlbumHint => zh
+      ? 'VIP / 付费专辑：未登录只能听免费集。在「我的」扫码登录后按你的账号权限播放。'
+      : 'VIP / paid album: only free episodes play until you sign in from Library.';
+  String get suggestionsTitle => zh ? '联想' : 'Suggestions';
+  String get pinyinHint => zh
+      ? '可以直接打拼音或首字母：santi → 三体，gdg → 郭德纲'
+      : 'Type pinyin or initials: santi → 三体, gdg → 郭德纲';
+  String get historyTitle => zh ? '收听历史' : 'History';
+  String get removeFromHistory => zh ? '从历史中移除' : 'Remove from history';
+  String get finishedLabel => zh ? '已听完' : 'Finished';
+  String get offlineBanner => zh
+      ? '网络不可用，已显示本地记录。连上 Wi-Fi 后按 A 重试。'
+      : 'Offline. Showing what is saved on this device. Press A to retry.';
+  String get signedInToast => zh ? '登录成功，已同步你的订阅' : 'Signed in. Subscriptions synced.';
+  String get sessionExpired => zh ? '登录已过期，请重新扫码' : 'Session expired. Sign in again.';
+  String get hintJump10 => zh ? '±10 页' : '±10 pages';
+  String get hintSort => zh ? '排序' : 'Sort';
+  String get hintDelete => zh ? '删除' : 'Delete';
+
   String get hintMove => zh ? '移动' : 'Move';
   String get hintSelect => zh ? '确认' : 'Open';
   String get hintBack => zh ? '返回' : 'Back';

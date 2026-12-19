@@ -37,6 +37,10 @@ class XmMediaSessionBridge {
 
   String? _lastInfoKey;
   String? _lastListKey;
+
+  /// Queue index of the first item of the list sent to the system, which
+  /// shows at most 200 items: a window around the current episode.
+  int _windowStart = 0;
   int? _lastIndex;
   MediaState? _lastState;
   int _lastSentPositionSec = -999;
@@ -74,7 +78,7 @@ class XmMediaSessionBridge {
       case MediaSeek():
         await player.seek(command.position);
       case MediaSkipTo(:final index):
-        await player.jumpToQueueIndex(index);
+        await player.jumpToQueueIndex(_windowStart + index);
       case MediaStop():
         await player.stop();
     }
@@ -128,12 +132,23 @@ class XmMediaSessionBridge {
     }
 
     // Gizlet OS media session caps list items at 200.
-    final queue = player.queue.length > 200
-        ? player.queue.sublist(0, 200)
-        : player.queue;
-    final listKey = '${album.id}|${queue.length}|${queue.isNotEmpty ? queue.first.id : 0}';
+    final full = player.queue;
+    var start = 0;
+    if (full.length > 200) {
+      start = (player.queueIndex - 100).clamp(0, full.length - 200);
+      // Keep the window steady while the current episode stays well inside.
+      final keep = _windowStart <= full.length - 200 &&
+          player.queueIndex >= _windowStart + 20 &&
+          player.queueIndex < _windowStart + 180;
+      if (keep) start = _windowStart;
+    }
+    final queue = full.length > 200 ? full.sublist(start, start + 200) : full;
+    final listKey =
+        '${album.id}|$start|${queue.length}|${queue.isNotEmpty ? queue.first.id : 0}';
     if (listKey != _lastListKey) {
       _lastListKey = listKey;
+      _windowStart = start;
+      _lastIndex = null;
       await session.setList(queueHeading(), [
         for (final item in queue)
           MediaItem(
@@ -145,9 +160,8 @@ class XmMediaSessionBridge {
       ]);
     }
 
-    final currentIdx = player.queueIndex >= 0 && player.queueIndex < queue.length
-        ? player.queueIndex
-        : null;
+    final relative = player.queueIndex - _windowStart;
+    final currentIdx = relative >= 0 && relative < queue.length ? relative : null;
     if (currentIdx != _lastIndex) {
       _lastIndex = currentIdx;
       await session.setCurrent(currentIdx);

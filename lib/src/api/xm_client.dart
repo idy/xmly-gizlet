@@ -98,10 +98,10 @@ class XmClient {
       }
       final res = await req.close().timeout(_timeout);
       final bodyText = await utf8.decoder.bind(res).join().timeout(_timeout);
+      // Parse Set-Cookie headers by hand: dart:io's strict Cookie parser
+      // throws on values Ximalaya sends (quotes, commas), which would make the
+      // QR login silently never complete.
       final cookieMap = <String, String>{};
-      for (final c in res.cookies) {
-        cookieMap[c.name] = c.value;
-      }
       final rawSetCookies = res.headers[HttpHeaders.setCookieHeader] ?? const [];
       for (final line in rawSetCookies) {
         final pair = line.split(';').first;
@@ -271,57 +271,22 @@ class XmClient {
     );
   }
 
-  /// Loads paged episodes for an album.
+  /// Loads one page of an album's episodes through the web player's
+  /// `revision/play/v1/show?ptype=0` (signed with `xm-sign`; works for every
+  /// album, signed in or not).
   ///
-  /// Uses authenticated `getTracksList` when signed in (richer metadata +
-  /// exact total count), and falls back to `revision/play/v1/show?ptype=0`
-  /// with `xm-sign` (works anonymously for all albums).
+  /// In ascending order its `index` is the absolute episode number, so
+  /// [XmTrack.orderNo] is set from it; in descending order it is not.
   Future<XmPagedTracks> albumTracks(
     int albumId, {
     int page = 1,
-    int pageSize = 30,
+    int pageSize = kEpisodePageSize,
     bool ascending = true,
     String? cookie,
   }) async {
     final safePage = page < 1 ? 1 : page;
     final safeSize = pageSize.clamp(10, 50);
     final sort = ascending ? 0 : 1;
-
-    if (cookie != null && cookie.isNotEmpty) {
-      try {
-        final url =
-            '$_base/revision/album/v1/getTracksList?albumId=$albumId'
-            '&pageNum=$safePage&pageSize=$safeSize&sort=$sort';
-        final res = await _requestJson(
-          url,
-          headers: {
-            'cookie': cookie,
-            'referer': '$_base/album/$albumId',
-            'xm-sign': generateXmSign(),
-          },
-        );
-        final body = res.json;
-        if (_int(body['ret']) == 200) {
-          final data = _map(body['data']);
-          final list = _list(data['tracks']);
-          final total = _int(data['trackTotalCount'], fallback: list.length);
-          final tracks = list
-              .map((raw) => _parseAuthTrack(raw, albumId))
-              .where((t) => t.id > 0)
-              .toList();
-          if (tracks.isNotEmpty) {
-            return XmPagedTracks(
-              tracks: tracks,
-              page: _int(data['pageNum'], fallback: safePage),
-              total: total,
-              hasMore: safePage * safeSize < total,
-            );
-          }
-        }
-      } catch (_) {
-        // Fall through to anonymous show endpoint.
-      }
-    }
 
     final url =
         '$_base/revision/play/v1/show?id=$albumId&num=$safePage'
@@ -343,7 +308,7 @@ class XmClient {
     final list = _list(data['tracksAudioPlay']);
     final hasMore = data['hasMore'] == true;
     final tracks = list
-        .map((raw) => _parseShowTrack(raw, albumId))
+        .map((raw) => _parseShowTrack(raw, albumId, ascending: ascending))
         .where((t) => t.id > 0)
         .toList();
     return XmPagedTracks(
@@ -433,6 +398,57 @@ class XmClient {
           : 'Sign in with QR code to play VIP or purchased episodes',
       code: 'need_auth',
     );
+  }
+
+  /// Live search suggestions. Accepts Chinese, full pinyin (`santi`) and
+  /// pinyin initials (`gdg`), which is what makes typing on the handheld's
+  /// Latin on-screen keyboard practical.
+  Future<XmSuggestions> suggest(String keyword) async {
+    final q = keyword.trim();
+    if (q.isEmpty) return const XmSuggestions();
+    final res = await _requestJson(
+      '$_base/revision/suggest?kw=${Uri.encodeQueryComponent(q)}'
+      '&paidFilter=false&scope=all',
+      headers: {'referer': '$_base/'},
+    );
+    final body = res.json;
+    if (_int(body['ret']) != 200) return const XmSuggestions();
+    final result = _map(_map(body['data'])['result']);
+    final keywords = <String>[];
+    for (final raw in _list(result['queryResultList'])) {
+      final kw = _str(_map(raw)['keyword']).trim();
+      if (kw.isNotEmpty && !keywords.contains(kw)) keywords.add(kw);
+    }
+    final albums = [
+      for (final raw in _list(result['albumResultList']))
+        () {
+          final m = _map(raw);
+          return XmAlbum(
+            id: _int(m['id']),
+            title: _str(m['keyword']),
+            cover: normalizeCoverUrl(_str(m['imgPath'])),
+            category: _str(m['category']),
+            trackCount: _int(m['tracks']),
+            playCount: _int(m['play']),
+            isPaid: m['is_paid'] == true,
+          );
+        }(),
+    ].where((a) => a.id > 0).toList();
+    return XmSuggestions(keywords: keywords, albums: albums);
+  }
+
+  /// Trending search words from the web search page.
+  Future<List<String>> hotWords() async {
+    final res = await _requestJson(
+      '$_base/revision/search/hotWord',
+      headers: {'referer': '$_base/'},
+    );
+    final body = res.json;
+    if (_int(body['ret']) != 200) return const [];
+    return [
+      for (final raw in _list(_map(body['data'])['hots']))
+        if (_str(raw).trim().isNotEmpty) _str(raw).trim(),
+    ];
   }
 
   /// Creates a QR code login session (`passport.ximalaya.com/web/qrCode/gen`).
@@ -559,7 +575,7 @@ class XmClient {
       );
     }
     final data = _map(body['data']);
-    final list = _list(data['tracks']);
+    final list = _list(data['tracksList']);
     final total = _int(data['totalCount'], fallback: list.length);
     final currentPage = _int(data['pageNum'], fallback: page);
     final tracks = list.map(_parseLikeTrack).where((t) => t.id > 0).toList();
@@ -759,33 +775,20 @@ class XmClient {
     );
   }
 
-  static XmTrack _parseAuthTrack(Object? raw, int albumId) {
-    final m = _map(raw);
-    return XmTrack(
-      id: _int(m['trackId']),
-      title: _str(m['title']),
-      albumId: albumId,
-      albumTitle: _str(m['albumTitle']),
-      anchorName: _str(m['anchorName']),
-      cover: normalizeCoverUrl(_str(m['cover'])),
-      durationSec: _int(m['duration']),
-      orderNo: _int(m['index']),
-      playCount: _int(m['playCount']),
-      isPaid: m['isPaid'] == true,
-      isFree: m['isPaid'] != true || m['isFree'] == true,
-    );
-  }
-
-  static XmTrack _parseShowTrack(Object? raw, int albumId) {
+  static XmTrack _parseShowTrack(
+    Object? raw,
+    int albumId, {
+    required bool ascending,
+  }) {
     final m = _map(raw);
     return XmTrack(
       id: _int(m['trackId']),
       title: _str(m['trackName']),
-      albumId: albumId,
+      albumId: _int(m['albumId']) > 0 ? _int(m['albumId']) : albumId,
       albumTitle: _str(m['albumName']),
       cover: normalizeCoverUrl(_str(m['trackCoverPath'])),
       durationSec: _int(m['duration']),
-      orderNo: _int(m['index']),
+      orderNo: ascending ? _int(m['index']) : 0,
       isPaid: false,
       isFree: true,
     );
@@ -793,18 +796,31 @@ class XmClient {
 
   static XmTrack _parseLikeTrack(Object? raw) {
     final m = _map(raw);
+    var albumId = _int(m['albumId']);
+    if (albumId <= 0) {
+      final match = RegExp(r'/album/(\d+)').firstMatch(_str(m['albumUrl']));
+      albumId = int.tryParse(match?.group(1) ?? '') ?? 0;
+    }
+    final length = _int(m['length']) > 0 ? _int(m['length']) : _int(m['trackLength']);
     return XmTrack(
       id: _int(m['trackId']),
-      title: _str(m['title']),
-      albumId: _int(m['albumId']),
-      albumTitle: _str(m['albumTitle']),
+      title: _str(m['trackTitle']).isNotEmpty ? _str(m['trackTitle']) : _str(m['title']),
+      albumId: albumId,
+      albumTitle: _str(m['albumName']),
       anchorName: _str(m['anchorName']),
-      cover: normalizeCoverUrl(_str(m['coverPath'])),
-      durationSec: _int(m['duration']),
-      playCount: _int(m['playCount']),
+      cover: normalizeCoverUrl(_str(m['trackCoverPath'])),
+      durationSec: length > 0 ? length : _parseClock(_str(m['trackDuration'])),
+      playCount: _int(m['trackPlayCount']),
       isPaid: m['isPaid'] == true,
       isFree: m['isPaid'] != true,
     );
+  }
+
+  /// Parses `"04:18"` / `"1:02:03"` into seconds.
+  static int _parseClock(String text) {
+    final parts = text.split(':').map((p) => int.tryParse(p.trim())).toList();
+    if (parts.isEmpty || parts.any((p) => p == null)) return 0;
+    return parts.fold<int>(0, (acc, p) => acc * 60 + p!);
   }
 
   static Map<String, Object?> _map(Object? v) =>

@@ -4,6 +4,7 @@ import 'package:gizlet_device_input/gizlet_device_input.dart';
 import '../api/xm_client.dart';
 import '../models/models.dart';
 import 'handheld.dart';
+import 'input.dart';
 import 'strings.dart';
 import 'theme.dart';
 
@@ -63,16 +64,12 @@ class _AnchorScreenState extends State<AnchorScreen> {
   @override
   Widget build(BuildContext context) {
     final s = widget.strings;
-    return Actions(
-      actions: <Type, Action<Intent>>{
-        GizletButtonIntent: CallbackAction<GizletButtonIntent>(
-          onInvoke: (intent) {
-            if (intent.button == GizletButton.b) {
-              widget.onBack();
-            }
-            return null;
-          },
-        ),
+    return ButtonHandlers(
+      handlers: {
+        GizletButton.b: () {
+          widget.onBack();
+          return true;
+        },
       },
       child: FocusScope(
         autofocus: true,

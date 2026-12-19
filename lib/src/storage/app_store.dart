@@ -167,6 +167,8 @@ class AppStore extends ChangeNotifier {
     required XmTrack track,
     required int positionMs,
     required int durationMs,
+    int page = 0,
+    bool ascending = true,
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     _bookmarks[track.id] = TrackBookmark(
@@ -192,6 +194,8 @@ class AppStore extends ChangeNotifier {
         positionMs: positionMs,
         durationMs: durationMs,
         updatedAtMs: now,
+        page: page,
+        ascending: ascending,
       ),
     );
     if (_recents.length > 24) {
@@ -200,6 +204,16 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
     await _saveState();
   }
+
+  /// Removes one album from the listening history (its bookmarks stay).
+  Future<void> removeRecent(int albumId) async {
+    _recents.removeWhere((e) => e.album.id == albumId);
+    notifyListeners();
+    await _saveState();
+  }
+
+  /// Waits until every queued write has reached the disk.
+  Future<void> flush() => _writeChain;
 
   Future<void> toggleLocalFavorite(XmAlbum album) async {
     final idx = _localFavorites.indexWhere((a) => a.id == album.id);

@@ -279,6 +279,10 @@ class CoverArt extends StatelessWidget {
   final double size;
   final Color accent;
 
+  /// Supplies covers without the network; the Store screenshot tool sets it
+  /// to real covers downloaded beforehand. Null in the app.
+  static ImageProvider? Function(String url)? debugImageOverride;
+
   static const _fallbackPalettes = [
     [Color(0xFF4D231D), Color(0xFF211214)],
     [Color(0xFF1D3549), Color(0xFF111A26)],
@@ -348,7 +352,16 @@ class CoverArt extends StatelessWidget {
           color: XmPalette.rail,
           border: Border.all(color: XmPalette.outlineBright, width: 1),
         ),
-        child: url.startsWith('http')
+        child: debugImageOverride?.call(url) != null
+            ? Image(
+                image: debugImageOverride!(url)!,
+                width: size,
+                height: size,
+                fit: BoxFit.cover,
+                filterQuality: FilterQuality.medium,
+                errorBuilder: (_, _, _) => _placeholder(),
+              )
+            : url.startsWith('http')
             ? Image.network(
                 url,
                 width: size,

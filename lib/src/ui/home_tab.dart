@@ -67,10 +67,12 @@ class HomeTab extends StatelessWidget {
             strings: s,
             onResume: () {
               if (player.track?.id == last.track.id && player.hasTrack) {
+                if (!player.isPlaying && !player.isLoading) {
+                  player.togglePlayPause();
+                }
                 onOpenPlayer();
               } else {
                 onResumeEntry(last);
-                onOpenPlayer();
               }
             },
             onOpenAlbum: () => onOpenAlbum(last.album),

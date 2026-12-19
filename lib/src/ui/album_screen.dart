@@ -6,6 +6,7 @@ import '../audio/player_controller.dart';
 import '../models/models.dart';
 import '../storage/app_store.dart';
 import 'handheld.dart';
+import 'input.dart';
 import 'strings.dart';
 import 'theme.dart';
 
@@ -23,8 +24,12 @@ class AlbumScreen extends StatefulWidget {
     required this.player,
     required this.strings,
     required this.onPlayEpisode,
+    required this.onResume,
     required this.onBack,
+    required this.onOpenQrLogin,
     this.initialTracks,
+    this.initialPage = 1,
+    this.initialAscending = true,
   });
 
   final XmAlbum album;
@@ -32,24 +37,59 @@ class AlbumScreen extends StatefulWidget {
   final AppStore store;
   final XmPlayerController player;
   final XmStrings strings;
-  final void Function(XmAlbum album, XmTrack track, List<XmTrack> queue)
+  final void Function(
+    XmAlbum album,
+    XmTrack track,
+    List<XmTrack> queue,
+    QueuePage page,
+  )
   onPlayEpisode;
+
+  /// Resumes the album's last-played episode in its own page context.
+  final ValueChanged<ListeningEntry> onResume;
   final VoidCallback onBack;
+  final VoidCallback onOpenQrLogin;
   final List<XmTrack>? initialTracks;
+  final int initialPage;
+  final bool initialAscending;
 
   @override
   State<AlbumScreen> createState() => _AlbumScreenState();
 }
 
 class _AlbumScreenState extends State<AlbumScreen> {
-  static const int _pageSize = 30;
+  static const int _pageSize = kEpisodePageSize;
+
+  /// Approximate height of an episode row plus its gap, for scrolling to it.
+  static const double _estimatedRowExtent = 42;
 
   late XmAlbum _album = widget.album;
   List<XmTrack> _tracks = const [];
-  int _page = 1;
+  late int _page = widget.initialPage < 1 ? 1 : widget.initialPage;
   int _total = 0;
   bool _hasMore = false;
-  bool _ascending = true;
+  late bool _ascending = widget.initialAscending;
+  int _loadGeneration = 0;
+  final FocusScopeNode _scope = FocusScopeNode(debugLabel: 'album');
+  final ScrollController _listScroll = ScrollController();
+  /// One stable focus node per episode row, so focus survives rebuilds (an
+  /// episode starting to play) and going back from Now Playing returns to it.
+  final Map<int, FocusNode> _rowNodes = {};
+
+  FocusNode _rowNode(int trackId) =>
+      _rowNodes.putIfAbsent(trackId, () => FocusNode(debugLabel: 'episode $trackId'));
+
+  FocusNode? get _firstRowNode =>
+      _tracks.isEmpty ? null : _rowNode(_tracks.first.id);
+
+  /// The playing (else last-played) episode's row, when it is on this page.
+  FocusNode? get _markedRowNode {
+    final id = widget.player.track?.id ??
+        widget.store.recentForAlbum(_album.id)?.track.id;
+    if (id == null || !_tracks.any((t) => t.id == id)) return null;
+    return _rowNode(id);
+  }
+  final FocusNode _leftPaneNode = FocusNode(debugLabel: 'album info');
   bool _loading = true;
   bool _subBusy = false;
   String? _error;
@@ -68,9 +108,23 @@ class _AlbumScreenState extends State<AlbumScreen> {
     }
   }
 
-  Future<void> _loadAll() async {
-    await Future.wait([_loadDetail(), _loadPage(1)]);
+  @override
+  void dispose() {
+    _scope.dispose();
+    _listScroll.dispose();
+    for (final n in _rowNodes.values) {
+      n.dispose();
+    }
+    _leftPaneNode.dispose();
+    super.dispose();
   }
+
+  Future<void> _loadAll() async {
+    await Future.wait([_loadDetail(), _loadPage(_page)]);
+  }
+
+  QueuePage get _queuePage =>
+      QueuePage(page: _page, ascending: _ascending, hasMore: _hasMore);
 
   Future<void> _loadDetail() async {
     try {
@@ -90,7 +144,8 @@ class _AlbumScreenState extends State<AlbumScreen> {
     }
   }
 
-  Future<void> _loadPage(int page) async {
+  Future<void> _loadPage(int page, {bool focusList = false}) async {
+    final gen = ++_loadGeneration;
     setState(() {
       _loading = true;
       _error = null;
@@ -103,7 +158,7 @@ class _AlbumScreenState extends State<AlbumScreen> {
         ascending: _ascending,
         cookie: widget.store.isSignedIn ? widget.store.cookieHeader : null,
       );
-      if (!mounted) return;
+      if (!mounted || gen != _loadGeneration) return;
       final normalized = [
         for (final t in res.tracks)
           t.copyWith(
@@ -120,8 +175,37 @@ class _AlbumScreenState extends State<AlbumScreen> {
         _hasMore = res.hasMore || (_album.trackCount > _page * _pageSize);
         _loading = false;
       });
+      // Drop the focus nodes of rows that left with the old page.
+      final keep = {for (final t in _tracks) t.id};
+      final stale = [
+        for (final e in _rowNodes.entries)
+          if (!keep.contains(e.key)) e,
+      ];
+      for (final e in stale) {
+        _rowNodes.remove(e.key);
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        for (final e in stale) {
+          e.value.dispose();
+        }
+      });
+      // Show the playing (or last-played) episode when it is on this page;
+      // otherwise start at the top.
+      final markId = widget.player.track?.id ??
+          widget.store.recentForAlbum(_album.id)?.track.id;
+      final markIndex = _tracks.indexWhere((t) => t.id == markId);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_listScroll.hasClients) return;
+        final target = markIndex > 2 ? (markIndex - 2) * _estimatedRowExtent : 0.0;
+        _listScroll.jumpTo(
+          target.clamp(0.0, _listScroll.position.maxScrollExtent),
+        );
+      });
+      // After turning a page, continue from its first episode; on the first
+      // load, focus stays on the play button.
+      ensureFocusIn(_scope, preferred: focusList ? _firstRowNode : null);
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || gen != _loadGeneration) return;
       setState(() {
         _error = e.toString();
         _loading = false;
@@ -157,18 +241,39 @@ class _AlbumScreenState extends State<AlbumScreen> {
 
   void _toggleSort() {
     setState(() => _ascending = !_ascending);
-    _loadPage(1);
+    _loadPage(1, focusList: true);
+  }
+
+  void _goToPage(int page) {
+    final last = _totalPages;
+    final target = page.clamp(1, last < 1 ? 1 : last);
+    if (target == _page || _loading) return;
+    if (target > _page && !_hasMore && target > last) return;
+    _loadPage(target, focusList: true);
   }
 
   void _playPrimary() {
     final recent = widget.store.recentForAlbum(_album.id);
     if (recent != null) {
-      widget.onPlayEpisode(_album, recent.track, _tracks);
+      final inList = _tracks.indexWhere((t) => t.id == recent.track.id);
+      if (inList >= 0) {
+        widget.onPlayEpisode(_album, _tracks[inList], _tracks, _queuePage);
+      } else {
+        widget.onResume(recent);
+      }
       return;
     }
     if (_tracks.isNotEmpty) {
-      widget.onPlayEpisode(_album, _tracks.first, _tracks);
+      widget.onPlayEpisode(_album, _tracks.first, _tracks, _queuePage);
     }
+  }
+
+  /// The absolute episode number of row [i] on the current page.
+  int _episodeNumber(XmTrack track, int i) {
+    if (track.orderNo > 0) return track.orderNo;
+    final offset = (_page - 1) * _pageSize + i;
+    if (!_ascending && _album.trackCount > 0) return _album.trackCount - offset;
+    return offset + 1;
   }
 
   int get _totalPages {
@@ -188,25 +293,48 @@ class _AlbumScreenState extends State<AlbumScreen> {
     final width = MediaQuery.sizeOf(context).width;
     final leftWidth = (width * 0.36).clamp(218.0, 320.0);
 
-    return Actions(
-      actions: <Type, Action<Intent>>{
-        GizletButtonIntent: CallbackAction<GizletButtonIntent>(
-          onInvoke: (intent) {
-            switch (intent.button) {
-              case GizletButton.b:
-                widget.onBack();
-              case GizletButton.l1:
-                if (_page > 1 && !_loading) _loadPage(_page - 1);
-              case GizletButton.r1:
-                if (_hasMore && !_loading) _loadPage(_page + 1);
-              default:
-                break;
-            }
-            return null;
-          },
-        ),
+    return ButtonHandlers(
+      handlers: {
+        GizletButton.b: () {
+          widget.onBack();
+          return true;
+        },
+        GizletButton.l1: () {
+          _goToPage(_page - 1);
+          return true;
+        },
+        GizletButton.r1: () {
+          if (_hasMore) _goToPage(_page + 1);
+          return true;
+        },
+        GizletButton.l2: () {
+          _goToPage(_page - 10);
+          return true;
+        },
+        GizletButton.r2: () {
+          _goToPage(_page + 10);
+          return true;
+        },
+        GizletButton.x: () {
+          _toggleSort();
+          return true;
+        },
+        // From the album info, Right goes to the playing episode (or the
+        // first one) instead of whichever row happens to be level with the
+        // focused button.
+        GizletButton.right: () {
+          if (!_leftPaneNode.hasFocus) return false;
+          final marked = _markedRowNode;
+          final target = marked != null && marked.context != null
+              ? marked
+              : _firstRowNode;
+          if (target == null || target.context == null) return false;
+          target.requestFocus();
+          return true;
+        },
       },
       child: FocusScope(
+        node: _scope,
         autofocus: true,
         child: Container(
           color: XmPalette.bg,
@@ -217,7 +345,11 @@ class _AlbumScreenState extends State<AlbumScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     // Left showcase pane
-                    Container(
+                    Focus(
+                      focusNode: _leftPaneNode,
+                      skipTraversal: true,
+                      canRequestFocus: false,
+                      child: Container(
                       width: leftWidth,
                       padding: const EdgeInsets.all(12),
                       decoration: const BoxDecoration(
@@ -287,6 +419,33 @@ class _AlbumScreenState extends State<AlbumScreen> {
                             ),
                           ),
                           const SizedBox(height: 6),
+                          if (_album.isPaid && !widget.store.isSignedIn) ...[
+                            GestureDetector(
+                              onTap: widget.onOpenQrLogin,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: XmPalette.amberTint,
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: XmPalette.amber.withValues(alpha: 0.5),
+                                  ),
+                                ),
+                                child: Text(
+                                  s.vipAlbumHint,
+                                  style: const TextStyle(
+                                    fontSize: 10.5,
+                                    color: XmPalette.amber,
+                                    height: 1.35,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                          ],
                           Expanded(
                             child: Text(
                               _album.intro.isNotEmpty ? _album.intro : s.noIntro,
@@ -323,7 +482,9 @@ class _AlbumScreenState extends State<AlbumScreen> {
                                 Flexible(
                                   child: Text(
                                     recent != null
-                                        ? s.resumeNow
+                                        ? (recent.track.orderNo > 0
+                                            ? '${s.resumeNow} · ${s.episodeNo(recent.track.orderNo)}'
+                                            : s.resumeNow)
                                         : s.startListening,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
@@ -392,6 +553,7 @@ class _AlbumScreenState extends State<AlbumScreen> {
                         ],
                       ),
                     ),
+                    ),
                     // Right episode list pane
                     Expanded(
                       child: Column(
@@ -417,9 +579,12 @@ class _AlbumScreenState extends State<AlbumScreen> {
                                   ),
                                 ),
                                 const Spacer(),
+                                // Page turns are on L1 / R1 (L2 / R2 jump ten
+                                // pages); these chips are for touch and mouse.
                                 if (_page > 1)
-                                  HandheldFocusCard(
-                                    onActivate: () => _loadPage(_page - 1),
+                                  ExcludeFocus(
+                                  child: HandheldFocusCard(
+                                    onActivate: () => _goToPage(_page - 1),
                                     radius: 6,
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 8,
@@ -433,10 +598,12 @@ class _AlbumScreenState extends State<AlbumScreen> {
                                       ),
                                     ),
                                   ),
+                                  ),
                                 if (_hasMore) ...[
                                   const SizedBox(width: 6),
-                                  HandheldFocusCard(
-                                    onActivate: () => _loadPage(_page + 1),
+                                  ExcludeFocus(
+                                  child: HandheldFocusCard(
+                                    onActivate: () => _goToPage(_page + 1),
                                     radius: 6,
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 8,
@@ -449,6 +616,7 @@ class _AlbumScreenState extends State<AlbumScreen> {
                                         color: XmPalette.amber,
                                       ),
                                     ),
+                                  ),
                                   ),
                                 ],
                               ],
@@ -479,6 +647,7 @@ class _AlbumScreenState extends State<AlbumScreen> {
                                             ),
                                           )
                                         : ListView.separated(
+                                            controller: _listScroll,
                                             padding: const EdgeInsets.all(10),
                                             itemCount: _tracks.length,
                                             separatorBuilder: (_, _) =>
@@ -490,15 +659,18 @@ class _AlbumScreenState extends State<AlbumScreen> {
                                                       track.id;
                                               final bm = widget.store
                                                   .bookmarkFor(track.id);
-                                              final numLabel = track.orderNo > 0
-                                                  ? track.orderNo.toString().padLeft(2, '0')
-                                                  : '${(_page - 1) * _pageSize + i + 1}';
+                                              final numLabel = _episodeNumber(track, i)
+                                                  .toString()
+                                                  .padLeft(2, '0');
+                                              final finished = bm?.finished ?? false;
                                               return HandheldFocusCard(
+                                                focusNode: _rowNode(track.id),
                                                 onActivate: () =>
                                                     widget.onPlayEpisode(
                                                       _album,
                                                       track,
                                                       _tracks,
+                                                      _queuePage,
                                                     ),
                                                 color: active
                                                     ? XmPalette.coralTint
@@ -553,10 +725,20 @@ class _AlbumScreenState extends State<AlbumScreen> {
                                                                   : FontWeight.w500,
                                                               color: active
                                                                   ? XmPalette.coral
-                                                                  : XmPalette.ink,
+                                                                  : (finished
+                                                                      ? XmPalette.inkMuted
+                                                                      : XmPalette.ink),
                                                             ),
                                                           ),
                                                         ),
+                                                        if (finished && !active) ...[
+                                                          const SizedBox(width: 6),
+                                                          const Icon(
+                                                            Icons.check_circle,
+                                                            size: 13,
+                                                            color: XmPalette.jade,
+                                                          ),
+                                                        ],
                                                         if (track.isPaid &&
                                                             !track.isFree) ...[
                                                           const SizedBox(width: 6),
@@ -586,6 +768,7 @@ class _AlbumScreenState extends State<AlbumScreen> {
                                                       ],
                                                     ),
                                                     if (bm != null &&
+                                                        !finished &&
                                                         bm.progress > 0.02) ...[
                                                       const SizedBox(height: 5),
                                                       Container(
@@ -623,7 +806,10 @@ class _AlbumScreenState extends State<AlbumScreen> {
                   color: XmPalette.rail,
                   border: Border(top: BorderSide(color: XmPalette.outline)),
                 ),
-                child: Row(
+                alignment: Alignment.centerLeft,
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
                   children: [
                     HintItem('A', s.hintSelect),
                     const SizedBox(width: 12),
@@ -634,7 +820,16 @@ class _AlbumScreenState extends State<AlbumScreen> {
                       '${s.prevPage}/${s.nextPage}',
                       color: XmPalette.amber,
                     ),
+                    const SizedBox(width: 12),
+                    HintItem('L2/R2', '±10', color: XmPalette.amber),
+                    const SizedBox(width: 12),
+                    HintItem(
+                      'X',
+                      _ascending ? s.orderDesc : s.orderAsc,
+                      color: XmPalette.jade,
+                    ),
                   ],
+                ),
                 ),
               ),
             ],

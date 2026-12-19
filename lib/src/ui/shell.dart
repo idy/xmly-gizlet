@@ -13,6 +13,7 @@ import 'anchor_screen.dart';
 import 'discover_tab.dart';
 import 'handheld.dart';
 import 'home_tab.dart';
+import 'input.dart';
 import 'library_tab.dart';
 import 'phone_search_dialog.dart';
 import 'player_screen.dart';
@@ -21,11 +22,38 @@ import 'search_tab.dart';
 import 'strings.dart';
 import 'theme.dart';
 
-enum _OverlayMode { none, album, player, qrLogin, phoneSearch, anchor }
+enum _Screen { album, player, qrLogin, phoneSearch, anchor }
 
-/// Main app shell coordinating tabs, overlay screens, Mini-Player bar, global
-/// handheld shortcuts (`L1`/`R1` tabs, `Y` play/pause, `Start` Now Playing,
-/// `X` speed, `Select` sleep timer), and LAN Phone Search events.
+/// A screen pushed above the tabs. Lower screens stay alive (offstage) so
+/// going back returns to the same scroll position, page and focused row.
+class _Layer {
+  _Layer(
+    this.screen, {
+    this.album,
+    this.tracks,
+    this.page = 1,
+    this.ascending = true,
+    this.anchor,
+  });
+
+  static int _nextId = 0;
+
+  final int id = _nextId++;
+  final _Screen screen;
+  final XmAlbum? album;
+  final List<XmTrack>? tracks;
+  final int page;
+  final bool ascending;
+  final XmAnchor? anchor;
+  final FocusScopeNode scope = FocusScopeNode();
+
+  /// What had focus below this layer when it opened, restored when it closes.
+  FocusNode? returnFocus;
+}
+
+/// The app shell: four tabs, a stack of screens above them, the mini player,
+/// global buttons (L1/R1 tabs, Y play/pause, Start Now Playing, X speed,
+/// Select sleep timer) and the phone companion's events.
 class XmShell extends StatefulWidget {
   const XmShell({
     super.key,
@@ -58,11 +86,15 @@ class XmShell extends StatefulWidget {
 
 class _XmShellState extends State<XmShell> {
   late int _tab = widget.initialTab;
-  _OverlayMode _overlay = _OverlayMode.none;
-  XmAlbum? _selectedAlbum;
-  List<XmTrack>? _selectedAlbumInitialTracks;
-  XmAnchor? _selectedAnchor;
-  String? _phoneKeyword;
+  final List<_Layer> _stack = [];
+  final FocusScopeNode _tabsScope = FocusScopeNode(debugLabel: 'tabs');
+  final List<FocusScopeNode> _tabScopes = List.generate(
+    4,
+    (i) => FocusScopeNode(debugLabel: 'tab $i'),
+  );
+
+  ({String keyword, int serial})? _phoneKeyword;
+  int _phoneSerial = 0;
 
   List<XmAlbum> _featured = const [];
   bool _loadingFeatured = false;
@@ -81,23 +113,21 @@ class _XmShellState extends State<XmShell> {
     client: widget.client,
     onSearchKeyword: (kw) {
       if (!mounted) return;
+      _popAll();
       setState(() {
-        _overlay = _OverlayMode.none;
         _tab = 2;
-        _phoneKeyword = kw;
+        _phoneKeyword = (keyword: kw, serial: ++_phoneSerial);
       });
       _showToast(widget.strings.zh ? '已收到手机搜索：$kw' : 'Search: $kw');
     },
     onOpenAlbum: (album) {
       if (!mounted) return;
-      setState(() {
-        _selectedAlbum = album;
-        _selectedAlbumInitialTracks = null;
-        _overlay = _OverlayMode.album;
-      });
+      _popAll();
+      _openAlbum(album);
     },
     onPlayTrack: (track) {
       if (!mounted) return;
+      _popAll();
       _playSingleTrack(track);
     },
   );
@@ -116,11 +146,15 @@ class _XmShellState extends State<XmShell> {
       _refreshCloudLibrary();
     }
     if (widget.initialAlbumOverlay != null) {
-      _selectedAlbum = widget.initialAlbumOverlay;
-      _selectedAlbumInitialTracks = widget.initialAlbumTracks;
-      _overlay = _OverlayMode.album;
+      _stack.add(
+        _Layer(
+          _Screen.album,
+          album: widget.initialAlbumOverlay,
+          tracks: widget.initialAlbumTracks,
+        ),
+      );
     } else if (widget.startInPlayer) {
-      _overlay = _OverlayMode.player;
+      _stack.add(_Layer(_Screen.player));
     }
   }
 
@@ -128,16 +162,136 @@ class _XmShellState extends State<XmShell> {
   void dispose() {
     _toastTimer?.cancel();
     _companion.stop();
+    _tabsScope.dispose();
+    for (final s in _tabScopes) {
+      s.dispose();
+    }
+    for (final l in _stack) {
+      l.scope.dispose();
+    }
     super.dispose();
+  }
+
+  // ---------------------------------------------------------------- screens
+
+  FocusScopeNode get _topScope => _stack.isEmpty ? _tabsScope : _stack.last.scope;
+
+  void _push(_Layer layer) {
+    if (_stack.isNotEmpty && _stack.last.screen == layer.screen &&
+        layer.screen != _Screen.album && layer.screen != _Screen.anchor) {
+      return;
+    }
+    layer.returnFocus = FocusManager.instance.primaryFocus;
+    setState(() => _stack.add(layer));
+  }
+
+  void _pop() {
+    if (_stack.isEmpty) return;
+    // Closing phone search leaves its server running, so the phone can open
+    // more results; it stops itself after ten idle minutes.
+    final layer = _stack.removeLast();
+    setState(() {});
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      layer.scope.dispose();
+    });
+    final back = layer.returnFocus;
+    if (back != null && back.context != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (back.context != null && back.canRequestFocus) {
+          back.requestFocus();
+        } else {
+          ensureFocusIn(_topScope);
+        }
+      });
+    } else {
+      ensureFocusIn(_stack.isEmpty ? _tabScopes[_tab] : _topScope);
+    }
+  }
+
+  void _popAll() {
+    if (_stack.isEmpty) return;
+    final layers = List<_Layer>.of(_stack);
+    setState(_stack.clear);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      for (final l in layers) {
+        l.scope.dispose();
+      }
+    });
+    ensureFocusIn(_tabScopes[_tab]);
+  }
+
+  void _setTab(int tab) {
+    if (tab == _tab) return;
+    setState(() => _tab = tab);
+    ensureFocusIn(_tabScopes[tab]);
   }
 
   void _showToast(String msg) {
     _toastTimer?.cancel();
     setState(() => _toastText = msg);
-    _toastTimer = Timer(const Duration(seconds: 2), () {
+    _toastTimer = Timer(const Duration(milliseconds: 1800), () {
       if (mounted) setState(() => _toastText = null);
     });
   }
+
+  /// Opens [album] at the page and order its last-played episode came from.
+  void _openAlbum(XmAlbum album) {
+    final recent = widget.store.recentForAlbum(album.id);
+    final page = recent?.resumePage ?? 0;
+    _push(
+      _Layer(
+        _Screen.album,
+        album: recent != null && album.title.isEmpty ? recent.album : album,
+        page: page > 0 ? page : 1,
+        ascending: page > 0 ? recent!.ascending : true,
+      ),
+    );
+  }
+
+  void _openPlayer() {
+    if (!widget.player.hasTrack) {
+      final last = widget.store.lastListening;
+      if (last == null) return;
+      unawaited(widget.player.resumeEntry(last));
+    }
+    if (_stack.isNotEmpty && _stack.last.screen == _Screen.player) return;
+    _push(_Layer(_Screen.player));
+  }
+
+  void _playEpisode(
+    XmAlbum album,
+    XmTrack track,
+    List<XmTrack> queue,
+    QueuePage page,
+  ) {
+    unawaited(
+      widget.player.playTrack(album: album, track: track, queue: queue, page: page),
+    );
+    _openPlayerScreen();
+  }
+
+  void _resumeEntry(ListeningEntry entry) {
+    unawaited(widget.player.resumeEntry(entry));
+    _openPlayerScreen();
+  }
+
+  void _openPlayerScreen() {
+    if (_stack.isNotEmpty && _stack.last.screen == _Screen.player) return;
+    _push(_Layer(_Screen.player));
+  }
+
+  void _playSingleTrack(XmTrack track) {
+    final album = XmAlbum(
+      id: track.albumId > 0 ? track.albumId : track.id,
+      title: track.albumTitle.isNotEmpty ? track.albumTitle : track.title,
+      cover: track.cover,
+      anchorName: track.anchorName,
+    );
+    unawaited(widget.player.playTrack(album: album, track: track, queue: [track]));
+    _openPlayerScreen();
+  }
+
+  // ------------------------------------------------------------------- data
 
   Future<void> _loadFeatured() async {
     setState(() {
@@ -173,12 +327,11 @@ class _XmShellState extends State<XmShell> {
         await widget.store.updateUser(user);
       }
       final subs = await widget.client.mySubscriptions(cookie, page: 1, pageSize: 30);
-      List<XmTrack> likes = const [];
+      var likes = const <XmTrack>[];
       try {
-        final likedRes = await widget.client.myLikedTracks(cookie, page: 1, pageSize: 30);
-        likes = likedRes.tracks;
+        likes = (await widget.client.myLikedTracks(cookie, page: 1, pageSize: 30)).tracks;
       } catch (_) {}
-      List<XmAnchor> anchors = const [];
+      var anchors = const <XmAnchor>[];
       final uid = user?.uid ?? widget.store.user?.uid ?? 0;
       if (uid > 0) {
         try {
@@ -196,50 +349,18 @@ class _XmShellState extends State<XmShell> {
       if (!mounted) return;
       if (e.code == 'need_login') {
         await widget.store.clearAuth();
+        _showToast(widget.strings.sessionExpired);
       }
       setState(() {
-        _cloudError = e.message;
+        _cloudError = e.code == 'need_login' ? null : widget.strings.networkError;
         _loadingCloud = false;
       });
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
       setState(() {
-        _cloudError = e.toString();
+        _cloudError = widget.strings.networkError;
         _loadingCloud = false;
       });
-    }
-  }
-
-  void _openAlbum(XmAlbum album) {
-    setState(() {
-      _selectedAlbum = album;
-      _selectedAlbumInitialTracks = null;
-      _overlay = _OverlayMode.album;
-    });
-  }
-
-  void _playEpisode(XmAlbum album, XmTrack track, List<XmTrack> queue) {
-    unawaited(widget.player.playTrack(album: album, track: track, queue: queue));
-    setState(() => _overlay = _OverlayMode.player);
-  }
-
-  void _playSingleTrack(XmTrack track) {
-    final album = XmAlbum(
-      id: track.albumId > 0 ? track.albumId : track.id,
-      title: track.albumTitle.isNotEmpty ? track.albumTitle : track.title,
-      cover: track.cover,
-      anchorName: track.anchorName,
-    );
-    unawaited(widget.player.playTrack(album: album, track: track, queue: [track]));
-    setState(() => _overlay = _OverlayMode.player);
-  }
-
-  void _openPlayer() {
-    if (!widget.player.hasTrack && widget.store.lastListening != null) {
-      unawaited(widget.player.resumeEntry(widget.store.lastListening!));
-    }
-    if (widget.player.hasTrack || widget.store.lastListening != null) {
-      setState(() => _overlay = _OverlayMode.player);
     }
   }
 
@@ -254,310 +375,382 @@ class _XmShellState extends State<XmShell> {
     _showToast(widget.strings.zh ? '已退出登录' : 'Signed out');
   }
 
+  // ------------------------------------------------------------------ build
+
+  Widget _buildLayer(_Layer layer) {
+    final s = widget.strings;
+    final p = widget.player;
+    switch (layer.screen) {
+      case _Screen.album:
+        return ListenableBuilder(
+          listenable: Listenable.merge([widget.store, p]),
+          builder: (context, _) => AlbumScreen(
+          album: layer.album!,
+          client: widget.client,
+          store: widget.store,
+          player: p,
+          strings: s,
+          initialTracks: layer.tracks,
+          initialPage: layer.page,
+          initialAscending: layer.ascending,
+          onPlayEpisode: _playEpisode,
+          onResume: _resumeEntry,
+          onBack: _pop,
+          onOpenQrLogin: () => _push(_Layer(_Screen.qrLogin)),
+          ),
+        );
+      case _Screen.player:
+        return PlayerScreen(
+          player: p,
+          strings: s,
+          onBack: _pop,
+          onOpenQrLogin: () => _push(_Layer(_Screen.qrLogin)),
+        );
+      case _Screen.qrLogin:
+        return QrLoginDialog(
+          client: widget.client,
+          store: widget.store,
+          strings: s,
+          onSignedIn: () {
+            _pop();
+            _refreshCloudLibrary();
+            _showToast(s.signedInToast);
+            // Retry an episode that stopped for lack of permission.
+            if (p.phase == PlaybackPhase.error && p.errorCode == 'need_auth') {
+              unawaited(p.resume());
+            }
+          },
+          onClose: _pop,
+        );
+      case _Screen.phoneSearch:
+        return PhoneSearchDialog(
+          companion: _companion,
+          strings: s,
+          onClose: _pop,
+        );
+      case _Screen.anchor:
+        return AnchorScreen(
+          anchor: layer.anchor!,
+          client: widget.client,
+          strings: s,
+          onOpenAlbum: _openAlbum,
+          onBack: _pop,
+        );
+    }
+  }
+
+  /// Keeps [child] built but hidden, unfocusable and without tickers when
+  /// [hidden].
+  Widget _keepAlive({Key? key, required bool hidden, required Widget child}) {
+    return Offstage(
+      key: key,
+      offstage: hidden,
+      child: TickerMode(
+        enabled: !hidden,
+        child: ExcludeFocus(excluding: hidden, child: child),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: Listenable.merge([widget.store, widget.player]),
-      builder: (context, _) {
-        final s = widget.strings;
-        final p = widget.player;
+    final s = widget.strings;
+    final p = widget.player;
+    final tabs = [s.tabHome, s.tabDiscover, s.tabSearch, s.tabLibrary];
 
-        if (_overlay == _OverlayMode.player) {
-          return PlayerScreen(
-            player: p,
-            strings: s,
-            onBack: () => setState(() => _overlay = _OverlayMode.none),
-            onOpenQrLogin: () => setState(() => _overlay = _OverlayMode.qrLogin),
-          );
-        }
-        if (_overlay == _OverlayMode.album && _selectedAlbum != null) {
-          return AlbumScreen(
-            album: _selectedAlbum!,
-            client: widget.client,
-            store: widget.store,
-            player: p,
-            strings: s,
-            initialTracks: _selectedAlbumInitialTracks,
-            onPlayEpisode: _playEpisode,
-            onBack: () => setState(() => _overlay = _OverlayMode.none),
-          );
-        }
-        if (_overlay == _OverlayMode.qrLogin) {
-          return QrLoginDialog(
-            client: widget.client,
-            store: widget.store,
-            strings: s,
-            onSignedIn: () {
-              setState(() => _overlay = _OverlayMode.none);
-              _refreshCloudLibrary();
-              _showToast(s.qrSuccess);
-            },
-            onClose: () => setState(() => _overlay = _OverlayMode.none),
-          );
-        }
-        if (_overlay == _OverlayMode.phoneSearch) {
-          return PhoneSearchDialog(
-            companion: _companion,
-            strings: s,
-            onClose: () => setState(() => _overlay = _OverlayMode.none),
-          );
-        }
-        if (_overlay == _OverlayMode.anchor && _selectedAnchor != null) {
-          return AnchorScreen(
-            anchor: _selectedAnchor!,
-            client: widget.client,
-            strings: s,
-            onOpenAlbum: _openAlbum,
-            onBack: () => setState(() => _overlay = _OverlayMode.none),
-          );
-        }
-
-        final tabs = [s.tabHome, s.tabDiscover, s.tabSearch, s.tabLibrary];
-        final showMini = p.hasTrack || widget.store.lastListening != null;
-
-        return Actions(
-          actions: <Type, Action<Intent>>{
-            GizletButtonIntent: CallbackAction<GizletButtonIntent>(
-              onInvoke: (intent) {
-                switch (intent.button) {
-                  case GizletButton.l1:
-                    setState(() => _tab = (_tab - 1 + tabs.length) % tabs.length);
-                  case GizletButton.r1:
-                    setState(() => _tab = (_tab + 1) % tabs.length);
-                  case GizletButton.y:
-                    unawaited(p.togglePlayPause());
-                  case GizletButton.start:
-                    _openPlayer();
-                  case GizletButton.x:
-                    unawaited(p.cycleSpeed());
-                    _showToast('${s.speedLabel} ${p.speed}×');
-                  case GizletButton.select:
-                    p.cycleSleepTimer();
-                    _showToast(
-                      '${s.sleepLabel}: ${s.sleepModeText(p.sleepMode, p.sleepRemaining)}',
-                    );
-                  default:
-                    return null;
-                }
-                return null;
-              },
+    return ButtonHandlers(
+      handlers: {
+        GizletButton.l1: () {
+          if (_stack.isNotEmpty) return false;
+          _setTab((_tab - 1 + tabs.length) % tabs.length);
+          return true;
+        },
+        GizletButton.r1: () {
+          if (_stack.isNotEmpty) return false;
+          _setTab((_tab + 1) % tabs.length);
+          return true;
+        },
+        GizletButton.b: () {
+          if (_stack.isEmpty) return false;
+          _pop();
+          return true;
+        },
+        GizletButton.y: () {
+          unawaited(p.togglePlayPause());
+          return true;
+        },
+        GizletButton.start: () {
+          _openPlayer();
+          return true;
+        },
+        GizletButton.x: () {
+          unawaited(p.cycleSpeed());
+          // cycleSpeed updates the speed before its first await.
+          _showToast('${s.speedLabel} ${p.speed}×');
+          return true;
+        },
+        GizletButton.select: () {
+          p.cycleSleepTimer();
+          _showToast('${s.sleepLabel}: ${s.sleepModeText(p.sleepMode, null)}');
+          return true;
+        },
+      },
+      child: ColoredBox(
+        color: XmPalette.bg,
+        child: Stack(
+          children: [
+            _keepAlive(
+              hidden: _stack.isNotEmpty,
+              child: FocusScope(
+                node: _tabsScope,
+                autofocus: _stack.isEmpty,
+                child: _buildTabs(tabs),
+              ),
             ),
-          },
-          child: Container(
-            color: XmPalette.bg,
-            child: Stack(
-              children: [
-                Column(
-                  children: [
-                    // Top studio navigation bar
-                    Container(
-                      height: 44,
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      decoration: const BoxDecoration(
-                        color: XmPalette.rail,
-                        border: Border(bottom: BorderSide(color: XmPalette.outline)),
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 9,
-                            height: 9,
-                            decoration: const BoxDecoration(
-                              color: XmPalette.coral,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          const SizedBox(width: 7),
-                          Text(
-                            s.appTitle,
-                            style: const TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w700,
-                              color: XmPalette.ink,
-                              letterSpacing: -0.2,
-                            ),
-                          ),
-                          const SizedBox(width: 14),
-                          for (var i = 0; i < tabs.length; i++) ...[
-                            if (i > 0) const SizedBox(width: 4),
-                            HandheldFocusCard(
-                              onActivate: () => setState(() => _tab = i),
-                              radius: 7,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 11,
-                                vertical: 5,
-                              ),
-                              color: _tab == i
-                                  ? XmPalette.coralTint
-                                  : Colors.transparent,
-                              focusColor: XmPalette.cardFocus,
-                              unfocusedBorderColor: _tab == i
-                                  ? XmPalette.coral
-                                  : Colors.transparent,
-                              child: Text(
-                                tabs[i],
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: _tab == i
-                                      ? FontWeight.w700
-                                      : FontWeight.w500,
-                                  color: _tab == i
-                                      ? XmPalette.ink
-                                      : XmPalette.inkSub,
-                                ),
-                              ),
-                            ),
-                          ],
-                          const Spacer(),
-                          if (p.sleepMode != SleepTimerMode.off) ...[
-                            StatusTag(
-                              s.sleepModeText(p.sleepMode, p.sleepRemaining),
-                              color: XmPalette.amber,
-                              background: XmPalette.amberTint,
-                            ),
-                            const SizedBox(width: 6),
-                          ],
-                          if (widget.store.isSignedIn)
-                            StatusTag(
-                              widget.store.user?.isVip == true
-                                  ? s.vipBadge
-                                  : (widget.store.user?.nickname.isNotEmpty == true
-                                      ? widget.store.user!.nickname
-                                      : 'OK'),
-                              color: widget.store.user?.isVip == true
-                                  ? XmPalette.amber
-                                  : XmPalette.jade,
-                              background: widget.store.user?.isVip == true
-                                  ? XmPalette.amberTint
-                                  : XmPalette.jadeTint,
-                            ),
-                        ],
-                      ),
-                    ),
-                    // Active tab content
-                    Expanded(
-                      child: switch (_tab) {
-                        0 => HomeTab(
-                            store: widget.store,
-                            player: p,
-                            strings: s,
-                            featuredAlbums: _featured,
-                            subscriptions: _subscriptions,
-                            loadingFeatured: _loadingFeatured,
-                            featuredError: _featuredError,
-                            onRetryFeatured: _loadFeatured,
-                            onOpenAlbum: _openAlbum,
-                            onResumeEntry: (entry) => unawaited(p.resumeEntry(entry)),
-                            onOpenPlayer: _openPlayer,
-                            onOpenQrLogin: () =>
-                                setState(() => _overlay = _OverlayMode.qrLogin),
-                            onGoDiscover: () => setState(() => _tab = 1),
-                          ),
-                        1 => DiscoverTab(
-                            client: widget.client,
-                            strings: s,
-                            onOpenAlbum: _openAlbum,
-                            initialAlbums: _featured.isNotEmpty
-                                ? {3: _featured}
-                                : null,
-                          ),
-                        2 => SearchTab(
-                            client: widget.client,
-                            store: widget.store,
-                            strings: s,
-                            externalKeyword: _phoneKeyword,
-                            onOpenAlbum: _openAlbum,
-                            onPlayTrack: _playSingleTrack,
-                            onOpenPhoneSearch: () => setState(
-                              () => _overlay = _OverlayMode.phoneSearch,
-                            ),
-                          ),
-                        _ => LibraryTab(
-                            store: widget.store,
-                            strings: s,
-                            subscriptions: _subscriptions,
-                            likedTracks: _likedTracks,
-                            anchors: _anchors,
-                            loadingCloud: _loadingCloud,
-                            cloudError: _cloudError,
-                            onRefreshCloud: _refreshCloudLibrary,
-                            onOpenQrLogin: () =>
-                                setState(() => _overlay = _OverlayMode.qrLogin),
-                            onSignOut: _signOut,
-                            onOpenAlbum: _openAlbum,
-                            onPlayTrack: _playSingleTrack,
-                            onOpenAnchor: (anchor) => setState(() {
-                              _selectedAnchor = anchor;
-                              _overlay = _OverlayMode.anchor;
-                            }),
-                          ),
-                      },
-                    ),
-                    // Persistent Mini-Player bar
-                    if (showMini) _MiniPlayerBar(
-                      player: p,
-                      store: widget.store,
-                      strings: s,
-                      onOpenPlayer: _openPlayer,
-                    ),
-                    // Compact bottom gamepad hint bar
-                    Container(
-                      height: 26,
-                      alignment: Alignment.centerLeft,
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      decoration: const BoxDecoration(
-                        color: XmPalette.rail,
-                        border: Border(top: BorderSide(color: XmPalette.outline)),
-                      ),
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: [
-                            HintItem('A', s.hintSelect),
-                            const SizedBox(width: 10),
-                            HintItem('L/R', s.hintTabs, color: XmPalette.amber),
-                            const SizedBox(width: 10),
-                            HintItem('Y', s.hintPlayPause, color: XmPalette.jade),
-                            const SizedBox(width: 10),
-                            HintItem('START', s.hintPlayer, color: XmPalette.coral),
-                            const SizedBox(width: 10),
-                            HintItem('X', '${p.speed}×', color: XmPalette.inkSub),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
+            for (var i = 0; i < _stack.length; i++)
+              _keepAlive(
+                key: ValueKey(_stack[i].id),
+                hidden: i != _stack.length - 1,
+                child: FocusScope(
+                  node: _stack[i].scope,
+                  autofocus: i == _stack.length - 1,
+                  child: _buildLayer(_stack[i]),
                 ),
-                if (_toastText != null)
-                  Positioned(
-                    top: 52,
-                    right: 16,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: XmPalette.cardFocus,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: XmPalette.coral),
-                      ),
-                      child: Text(
-                        _toastText!,
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: XmPalette.ink,
-                        ),
+              ),
+            if (_toastText != null)
+              Positioned(
+                top: 52,
+                right: 16,
+                child: IgnorePointer(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: XmPalette.cardFocus,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: XmPalette.coral),
+                    ),
+                    child: Text(
+                      _toastText!,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: XmPalette.ink,
                       ),
                     ),
                   ),
-              ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTabs(List<String> tabs) {
+    final s = widget.strings;
+    final p = widget.player;
+    return ListenableBuilder(
+      listenable: Listenable.merge([widget.store, p]),
+      builder: (context, _) {
+        final showMini = p.hasTrack || widget.store.lastListening != null;
+        return Column(
+          children: [
+            // Tabs switch with L1 / R1; the header is for touch and mouse.
+            ExcludeFocus(
+              child: Container(
+                height: 44,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: const BoxDecoration(
+                  color: XmPalette.rail,
+                  border: Border(bottom: BorderSide(color: XmPalette.outline)),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 9,
+                      height: 9,
+                      decoration: const BoxDecoration(
+                        color: XmPalette.coral,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 7),
+                    Text(
+                      s.appTitle,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: XmPalette.ink,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    const ButtonPill('L1', color: XmPalette.inkMuted),
+                    const SizedBox(width: 4),
+                    for (var i = 0; i < tabs.length; i++) ...[
+                      if (i > 0) const SizedBox(width: 2),
+                      HandheldFocusCard(
+                        onActivate: () => _setTab(i),
+                        radius: 7,
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        color: _tab == i ? XmPalette.coralTint : Colors.transparent,
+                        unfocusedBorderColor:
+                            _tab == i ? XmPalette.coral : Colors.transparent,
+                        child: Text(
+                          tabs[i],
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: _tab == i ? FontWeight.w700 : FontWeight.w500,
+                            color: _tab == i ? XmPalette.ink : XmPalette.inkSub,
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(width: 4),
+                    const ButtonPill('R1', color: XmPalette.inkMuted),
+                    const Spacer(),
+                    if (p.sleepMode != SleepTimerMode.off) ...[
+                      StatusTag(
+                        s.sleepModeText(p.sleepMode, p.sleepRemaining),
+                        color: XmPalette.amber,
+                        background: XmPalette.amberTint,
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                    if (widget.store.isSignedIn)
+                      Flexible(
+                        child: StatusTag(
+                          widget.store.user?.isVip == true
+                              ? s.vipBadge
+                              : (widget.store.user?.nickname.isNotEmpty == true
+                                  ? widget.store.user!.nickname
+                                  : 'OK'),
+                          color: widget.store.user?.isVip == true
+                              ? XmPalette.amber
+                              : XmPalette.jade,
+                          background: widget.store.user?.isVip == true
+                              ? XmPalette.amberTint
+                              : XmPalette.jadeTint,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ),
-          ),
+            Expanded(
+              child: IndexedStack(
+                index: _tab,
+                children: [
+                  for (var i = 0; i < 4; i++)
+                    TickerMode(
+                      enabled: i == _tab,
+                      child: ExcludeFocus(
+                        excluding: i != _tab,
+                        child: FocusScope(
+                          node: _tabScopes[i],
+                          child: _buildTab(i),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (showMini)
+              _MiniPlayerBar(
+                player: p,
+                store: widget.store,
+                strings: s,
+                onOpenPlayer: _openPlayer,
+              ),
+            Container(
+              height: 26,
+              alignment: Alignment.centerLeft,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: const BoxDecoration(
+                color: XmPalette.rail,
+                border: Border(top: BorderSide(color: XmPalette.outline)),
+              ),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    HintItem('A', s.hintSelect),
+                    const SizedBox(width: 10),
+                    HintItem('L/R', s.hintTabs, color: XmPalette.amber),
+                    const SizedBox(width: 10),
+                    HintItem('Y', s.hintPlayPause, color: XmPalette.jade),
+                    const SizedBox(width: 10),
+                    HintItem('START', s.hintPlayer, color: XmPalette.coral),
+                    const SizedBox(width: 10),
+                    HintItem('X', '${p.speed}×', color: XmPalette.inkSub),
+                    const SizedBox(width: 10),
+                    HintItem('SEL', s.sleepLabel, color: XmPalette.inkSub),
+                  ],
+                ),
+              ),
+            ),
+          ],
         );
       },
     );
+  }
+
+  Widget _buildTab(int i) {
+    final s = widget.strings;
+    final p = widget.player;
+    switch (i) {
+      case 0:
+        return HomeTab(
+          store: widget.store,
+          player: p,
+          strings: s,
+          featuredAlbums: _featured,
+          subscriptions: _subscriptions,
+          loadingFeatured: _loadingFeatured,
+          featuredError: _featuredError,
+          onRetryFeatured: _loadFeatured,
+          onOpenAlbum: _openAlbum,
+          onResumeEntry: _resumeEntry,
+          onOpenPlayer: _openPlayerScreen,
+          onOpenQrLogin: () => _push(_Layer(_Screen.qrLogin)),
+          onGoDiscover: () => _setTab(1),
+        );
+      case 1:
+        return DiscoverTab(
+          client: widget.client,
+          strings: s,
+          onOpenAlbum: _openAlbum,
+          initialAlbums: _featured.isNotEmpty ? {3: _featured} : null,
+        );
+      case 2:
+        return SearchTab(
+          client: widget.client,
+          store: widget.store,
+          strings: s,
+          externalKeyword: _phoneKeyword,
+          onOpenAlbum: _openAlbum,
+          onPlayTrack: _playSingleTrack,
+          onOpenPhoneSearch: () => _push(_Layer(_Screen.phoneSearch)),
+        );
+      default:
+        return LibraryTab(
+          store: widget.store,
+          player: p,
+          strings: s,
+          subscriptions: _subscriptions,
+          likedTracks: _likedTracks,
+          anchors: _anchors,
+          loadingCloud: _loadingCloud,
+          cloudError: _cloudError,
+          onRefreshCloud: _refreshCloudLibrary,
+          onOpenQrLogin: () => _push(_Layer(_Screen.qrLogin)),
+          onSignOut: _signOut,
+          onOpenAlbum: _openAlbum,
+          onPlayTrack: _playSingleTrack,
+          onResumeEntry: _resumeEntry,
+          onOpenAnchor: (anchor) => _push(_Layer(_Screen.anchor, anchor: anchor)),
+        );
+    }
   }
 }
 

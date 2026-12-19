@@ -1,23 +1,26 @@
 # Ximalaya FM for Gizlet
 
-Turn your Gizlet handheld into a warm, distraction-free pocket audiobook and podcast studio for Ximalaya FM.
+A Ximalaya player for people who listen every day: open it, press A, and carry on from the second you stopped.
 
-## What you can do
+## Features
 
-- **Pick up right where you left off**: The Home screen highlights your current episode with live progress so pressing **A** resumes from the exact second you stopped.
-- **Sign in with QR code**: Scan with the Ximalaya mobile app to browse your own **Subscriptions**, **Liked Tracks**, and **Followed Anchors**, and stream your own **VIP / purchased** audiobooks at up to 128 kbps M4A.
-- **Browse without signing in**: Explore 10 curated categories (Audiobooks, Crosstalk & Storytelling, History, Business, Audio Drama, Humanities, Stories, Sleep Music, Languages, and Kids) and stream free episodes immediately.
-- **Phone-assisted Chinese search**: Open **Phone Search** on the Search tab and scan the local QR code from your phone on the same Wi-Fi — search with your phone's Chinese keyboard and start playback on the handheld with one tap.
-- **Keep listening in the background**: Open the **FN** menu and choose **Home, keep playing** to keep audio playing from the home screen or with the screen off. Pause, seek, skip episodes, and browse the queue from the system **Now Playing** screen or Bluetooth headphones.
-- **Bedtime-friendly controls**: Press **X** to cycle playback speed (`0.75×`–`2.0×`) and **Select** to set a sleep timer (end of episode, 15, 30, or 60 minutes).
+- **Carry on listening.** Home opens on the episode you were playing; **A** resumes it to the second. Every episode keeps its position, finished ones get a check mark, and **Library → History** lists every album you have started, signed in or not, online or not.
+- **Whole albums.** Episodes play one after another across pages, so a 1,000-episode audiobook plays from start to end. Resuming from Home or History opens the album at that episode's page.
+- **Background playback.** Choose **Home, keep playing** in the **FN** menu and keep listening on the home screen or with the screen off. The Now Playing page, headphones and Bluetooth remotes pause, seek, skip and pick episodes.
+- **QR sign-in.** Scan with the Ximalaya app to see your subscriptions, liked tracks and followed anchors, and to play the VIP and purchased episodes your account can play (up to 128k M4A). Free episodes play without signing in; VIP albums say so up front.
+- **Search in pinyin.** The on-screen keyboard types pinyin or initials with live suggestions: `santi` finds 三体, `gdg` finds 郭德纲. Or use **Phone Search**: scan a QR code on the same Wi-Fi and search with your phone's keyboard.
+- **Speed and sleep timer.** **X** cycles speed (0.75×–2.0×); **Select** sets a sleep timer (end of episode, 15, 30 or 60 minutes).
+- **Steady streams.** A dropped connection or an expired link reconnects at the same second, and the position is saved before Gizlet OS closes the app.
 
-## Tips
+## Buttons
 
-- Use **L1 / R1** to hop across tabs quickly, or to skip to the previous / next episode while in full-screen **Now Playing**.
-- Press **Y** from any browsing screen to pause or resume without leaving your list.
-- Long audiobooks (hundreds or thousands of episodes) support fast page jumping and ascending / descending sort on the Album screen.
+- Browsing: **L1 / R1** change tabs, **Y** pauses and resumes, **Start** opens Now Playing, **B** goes back to the row you came from.
+- Album: **L1 / R1** turn pages, **L2 / R2** jump ten, **X** flips the order, **→** from the album info jumps to the episode you are on.
+- Now Playing: **A** plays and pauses, **← / →** go back 15 s / ahead 30 s, **L1 / R1** change episode, **Y** shows the queue.
+- On-screen keyboard: **B** deletes a letter, and closes the keyboard once the text is empty.
 
 ## Notes
 
-- Playback progress is saved locally on your Gizlet (Ximalaya's web API does not expose cloud progress sync back to the phone app).
-- This is an unofficial open-source client built for personal listening. All audio streams belong to their respective rights holders on Ximalaya.
+- Listening positions stay on the handheld; Ximalaya's web endpoints offer no way to send them to the phone app.
+- Phone Search answers only the phone that scanned its QR code and stops after ten idle minutes.
+- This is an unofficial open-source client for personal listening. It does not download audio; the audio belongs to Ximalaya and its rights holders.

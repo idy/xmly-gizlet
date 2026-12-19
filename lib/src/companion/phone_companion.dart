@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import '../api/xm_client.dart';
 import '../models/models.dart';
@@ -26,17 +27,39 @@ class PhoneCompanionServer {
 
   HttpServer? _server;
   String? _url;
+  String? _token;
+  Timer? _idleTimer;
+  DateTime _lastActivity = DateTime.now();
+
+  /// The server stops itself after this long without a request.
+  static const idleTimeout = Duration(minutes: 10);
 
   String? get url => _url;
   bool get isRunning => _server != null;
 
   Future<String?> start() async {
-    if (_server != null) return _url;
+    if (_server != null) {
+      _lastActivity = DateTime.now();
+      return _url;
+    }
     try {
       final ip = await _findLanIpv4();
       final server = await HttpServer.bind(InternetAddress.anyIPv4, 0);
       _server = server;
-      _url = 'http://${ip ?? '127.0.0.1'}:${server.port}';
+      // A fresh random token per session: only the phone that scanned the QR
+      // code shown on the handheld can search or start playback.
+      final rng = Random.secure();
+      _token = List.generate(
+        16,
+        (_) => rng.nextInt(256).toRadixString(16).padLeft(2, '0'),
+      ).join();
+      _url = 'http://${ip ?? '127.0.0.1'}:${server.port}/?t=$_token';
+      _lastActivity = DateTime.now();
+      _idleTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+        if (DateTime.now().difference(_lastActivity) >= idleTimeout) {
+          unawaited(stop());
+        }
+      });
       unawaited(_serveLoop(server));
       return _url;
     } catch (_) {
@@ -48,6 +71,9 @@ class PhoneCompanionServer {
     final s = _server;
     _server = null;
     _url = null;
+    _token = null;
+    _idleTimer?.cancel();
+    _idleTimer = null;
     if (s != null) {
       await s.close(force: true);
     }
@@ -61,7 +87,17 @@ class PhoneCompanionServer {
 
   Future<void> _handle(HttpRequest req) async {
     try {
+      _lastActivity = DateTime.now();
       final path = req.uri.path;
+      final token = _token;
+      final given = req.uri.queryParameters['t'] ?? req.headers.value('x-token');
+      if (token == null || given != token) {
+        req.response.statusCode = HttpStatus.forbidden;
+        req.response.headers.contentType = ContentType.text;
+        req.response.write('Scan the QR code on the handheld again.');
+        await req.response.close();
+        return;
+      }
       if (req.method == 'GET' && path == '/') {
         req.response.headers.contentType = ContentType.html;
         req.response.write(_companionHtml);
@@ -202,6 +238,7 @@ const String _companionHtml = r'''<!DOCTYPE html>
 <div class="toast" id="toast"></div>
 <script>
 let mode = 'album';
+const T = encodeURIComponent(new URLSearchParams(location.search).get('t') || '');
 const $ = (id) => document.getElementById(id);
 function toast(msg) {
   const el = $('toast');
@@ -215,7 +252,7 @@ $('t-track').onclick = () => { mode='track'; $('t-track').classList.add('active'
 $('push-kw').onclick = async () => {
   const kw = $('kw').value.trim();
   if (!kw) return;
-  await fetch('/api/send', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({action:'keyword', keyword: kw}) });
+  await fetch('/api/send?t=' + T, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({action:'keyword', keyword: kw}) });
   toast('已推送搜索词到掌机');
 };
 $('f').onsubmit = (e) => { e.preventDefault(); search(); };
@@ -225,7 +262,7 @@ async function search() {
   $('status').textContent = '搜索中…';
   $('list').innerHTML = '';
   try {
-    const r = await fetch('/api/search?type=' + mode + '&kw=' + encodeURIComponent(kw));
+    const r = await fetch('/api/search?t=' + T + '&type=' + mode + '&kw=' + encodeURIComponent(kw));
     const d = await r.json();
     const items = d.items || [];
     $('status').textContent = items.length ? ('找到 ' + items.length + ' 条结果') : '没有找到匹配内容';
@@ -251,7 +288,7 @@ async function search() {
       btn.textContent = mode === 'album' ? '在掌机打开' : '立即播放';
       btn.onclick = async () => {
         const body = mode === 'album' ? {action:'album', album: item} : {action:'track', track: item};
-        await fetch('/api/send', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
+        await fetch('/api/send?t=' + T, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
         toast(mode === 'album' ? '已在掌机打开专辑' : '已在掌机开始播放');
       };
       row.append(img, meta, btn);

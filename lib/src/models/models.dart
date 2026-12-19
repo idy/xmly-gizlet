@@ -331,6 +331,10 @@ class TrackBookmark {
     return (positionMs / durationMs).clamp(0.0, 1.0);
   }
 
+  /// Listened to the end (or within the last few seconds).
+  bool get finished =>
+      durationMs > 0 && positionMs >= durationMs - 8000;
+
   Map<String, Object?> toJson() => {
     'trackId': trackId,
     'positionMs': positionMs,
@@ -353,6 +357,8 @@ class ListeningEntry {
     required this.positionMs,
     required this.durationMs,
     required this.updatedAtMs,
+    this.page = 0,
+    this.ascending = true,
   });
 
   final XmAlbum album;
@@ -360,6 +366,20 @@ class ListeningEntry {
   final int positionMs;
   final int durationMs;
   final int updatedAtMs;
+
+  /// The album episode page (30 per page) the track was played from; 0 when
+  /// unknown (single tracks, or entries saved by 0.1.x).
+  final int page;
+
+  /// Whether that page was in ascending (episode 1 first) order.
+  final bool ascending;
+
+  /// The page to load to resume [track] in context, or 0 when unknown.
+  int get resumePage {
+    if (page > 0) return page;
+    if (track.orderNo > 0) return (track.orderNo - 1) ~/ kEpisodePageSize + 1;
+    return 0;
+  }
 
   double get progress {
     if (durationMs <= 0) return 0;
@@ -372,6 +392,8 @@ class ListeningEntry {
     'positionMs': positionMs,
     'durationMs': durationMs,
     'updatedAtMs': updatedAtMs,
+    'page': page,
+    'ascending': ascending,
   };
 
   factory ListeningEntry.fromJson(Map<String, Object?> json) => ListeningEntry(
@@ -384,7 +406,36 @@ class ListeningEntry {
     positionMs: _asInt(json['positionMs']),
     durationMs: _asInt(json['durationMs']),
     updatedAtMs: _asInt(json['updatedAtMs']),
+    page: _asInt(json['page']),
+    ascending: json['ascending'] != false,
   );
+}
+
+/// Number of episodes per album page, used everywhere so page numbers match.
+const int kEpisodePageSize = 30;
+
+/// Where an episode list came from, so the player can keep loading the album
+/// page by page as episodes finish.
+class QueuePage {
+  const QueuePage({
+    required this.page,
+    required this.ascending,
+    required this.hasMore,
+  });
+
+  final int page;
+  final bool ascending;
+  final bool hasMore;
+}
+
+/// Live search suggestions; accepts Chinese, full pinyin and initials.
+class XmSuggestions {
+  const XmSuggestions({this.keywords = const [], this.albums = const []});
+
+  final List<String> keywords;
+  final List<XmAlbum> albums;
+
+  bool get isEmpty => keywords.isEmpty && albums.isEmpty;
 }
 
 int _asInt(Object? v) {
