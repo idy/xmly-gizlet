@@ -1,6 +1,6 @@
 id = "dev.idy.xmly"
 name = "Ximalaya FM"
-version = "0.2.0"
+version = "0.2.1"
 kind = "app"
 runtime = 1
 category = "app"
