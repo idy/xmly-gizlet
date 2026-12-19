@@ -1,0 +1,79 @@
+id = "dev.idy.xmly"
+name = "Ximalaya FM"
+version = "0.1.0"
+kind = "app"
+runtime = 1
+category = "app"
+description = "Listen to audiobooks, crosstalk, and podcasts from Ximalaya on your Gizlet with background playback, QR sign-in for your VIP and subscribed library, sleep timer, and phone-assisted search."
+subcategories = ["media"]
+color = "#F86442"
+icon = "store/icon.png"
+pattern = "store/pattern.png"
+cover = "store/cover.png"
+screenshots = [
+  "store/screen-home.png",
+  "store/screen-discover.png",
+  "store/screen-album.png",
+  "store/screen-player.png",
+]
+background = ["audio"]
+
+[names]
+zh-CN = "喜马拉雅 FM"
+
+[descriptions]
+zh-CN = "在 Gizlet 掌机上畅听喜马拉雅有声书、相声评书与播客。支持息屏后台播放、手机扫码登录同步订阅与 VIP 权益、定时关闭、倍速断点续播及局域网手机扫码搜书。"
+
+[about]
+en = "store/about.md"
+zh-CN = "store/about.zh-CN.md"
+
+[[controls]]
+button = "dpad"
+action = "Move focus, or seek -15s / +30s in Now Playing"
+actions = { zh-CN = "移动焦点，或在播放页快退 15 秒 / 快进 30 秒" }
+
+[[controls]]
+button = "a"
+action = "Open, play, or pause"
+actions = { zh-CN = "确认打开，或在播放页播放 / 暂停" }
+
+[[controls]]
+button = "b"
+action = "Go back"
+actions = { zh-CN = "返回上一页" }
+
+[[controls]]
+button = "x"
+action = "Cycle playback speed (0.75x–2.0x)"
+actions = { zh-CN = "切换播放倍速（0.75×–2.0×）" }
+
+[[controls]]
+button = "y"
+action = "Quick play/pause or toggle queue"
+actions = { zh-CN = "快捷播放 / 暂停，或在播放页开关队列" }
+
+[[controls]]
+button = "l"
+action = "Previous tab, or previous episode in Now Playing"
+actions = { zh-CN = "切换上一标签页，或在播放页切上一集" }
+
+[[controls]]
+button = "r"
+action = "Next tab, or next episode in Now Playing"
+actions = { zh-CN = "切换下一标签页，或在播放页切下一集" }
+
+[[controls]]
+button = "start"
+action = "Open full-screen Now Playing"
+actions = { zh-CN = "打开全屏正在播放页" }
+
+[[controls]]
+button = "select"
+action = "Cycle sleep timer"
+actions = { zh-CN = "切换定时关闭" }
+
+[[packages]]
+target = "aarch64-unknown-linux-gnu"
+tier = "lite"
+entry = "flutter-pi"

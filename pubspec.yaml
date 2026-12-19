@@ -1,0 +1,41 @@
+name: xmly_gizlet
+description: "Ximalaya FM (喜马拉雅 FM) podcast & audiobook player for Gizlet handhelds."
+publish_to: 'none'
+version: 0.1.0
+
+environment:
+  sdk: ^3.13.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_gizlet: ^0.4.1
+  gizlet_device_input:
+    git:
+      url: https://github.com/gizlet/device-input
+      ref: v2.1.0
+      path: dart
+  qr: ^3.0.2
+  video_player: ^2.14.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  # Keep pubspec.lock compatible with Flutter 3.47.0 (Dart 3.13) used by flutter_gizlet CI.
+  petitparser: '>=7.0.0 <7.2.0'
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/fonts/Inter-OFL.txt
+    - assets/fonts/DroidSansFallback-LICENSE.txt
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Regular.ttf
+        - asset: assets/fonts/Inter-SemiBold.ttf
+          weight: 600
+    - family: DroidSansFallback
+      fonts:
+        - asset: assets/fonts/DroidSansFallbackFull.ttf

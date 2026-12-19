@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="bg" cx="32%" cy="24%" r="85%">
+      <stop offset="0%" stop-color="#FF7F56"/>
+      <stop offset="52%" stop-color="#F86442"/>
+      <stop offset="100%" stop-color="#B93218"/>
+    </radialGradient>
+    <linearGradient id="crest" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFBF5"/>
+      <stop offset="100%" stop-color="#FFE2CC"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFE49E"/>
+      <stop offset="100%" stop-color="#FFB057"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Full-bleed opaque coral-vermilion studio ground -->
+  <rect width="512" height="512" fill="url(#bg)"/>
+
+  <!-- Subtle concentric broadcast ripples -->
+  <circle cx="256" cy="256" r="228" fill="none" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="4"/>
+  <circle cx="256" cy="256" r="184" fill="none" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="5"/>
+  <circle cx="256" cy="256" r="142" fill="#141118" fill-opacity="0.24"/>
+
+  <!-- Headphone / broadcast studio arch -->
+  <path d="M 118 276 A 138 138 0 0 1 394 276" fill="none" stroke="#FFFBF5" stroke-width="24" stroke-linecap="round"/>
+  <rect x="94" y="256" width="38" height="92" rx="19" fill="#FFFBF5"/>
+  <rect x="380" y="256" width="38" height="92" rx="19" fill="#FFFBF5"/>
+
+  <!-- Five acoustic peak bars forming a Himalayan sound crest -->
+  <rect x="158" y="254" width="26" height="92" rx="13" fill="url(#crest)"/>
+  <rect x="198" y="208" width="28" height="148" rx="14" fill="url(#crest)"/>
+  <rect x="241" y="166" width="30" height="202" rx="15" fill="url(#gold)"/>
+  <rect x="286" y="208" width="28" height="148" rx="14" fill="url(#crest)"/>
+  <rect x="328" y="254" width="26" height="92" rx="13" fill="url(#crest)"/>
+
+  <!-- Subtle studio highlight dot cleanly above arch -->
+  <circle cx="256" cy="100" r="10" fill="#FFE49E"/>
+</svg>
