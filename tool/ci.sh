@@ -40,7 +40,13 @@ else
 fi
 
 "$flutter" --version
-"$flutter" pub get --enforce-lockfile
+if [[ "$mode" == package ]] || "$flutter" --version | grep -q 'Flutter 3\.47\.0'; then
+  "$flutter" pub get --enforce-lockfile
+else
+  cp pubspec.lock "$scratch/pubspec.lock.orig"
+  trap 'cp "$scratch/pubspec.lock.orig" "$root/pubspec.lock" 2>/dev/null || true; rm -rf "$scratch"' EXIT
+  "$flutter" pub get
+fi
 "$flutter" analyze --no-pub
 "$flutter" test --no-pub
 
