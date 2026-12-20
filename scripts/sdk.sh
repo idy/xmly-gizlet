@@ -19,9 +19,17 @@ with open(sys.argv[1], 'rb') as f:
 if actual != sys.argv[2]:
     sys.exit('Unexpected Gizlet Runtime 1 image digest')
 PY
+# Keep this search path separate even if the same tree has a previous cross build.
+mkdir -p "$sdk/raylib"
+unsquashfs -cat "$image" lib/libraylib.so.600 > "$sdk/raylib/libraylib.so"
+export GIZLET_RAYLIB_LIB="$sdk/raylib"
+if [[ $(uname -sm) == 'Linux aarch64' ]]; then
+  # The native linker must use one matching GLib, GStreamer and libc set.
+  # Their stable SONAMEs resolve to Runtime 1's newer libraries on the device.
+  pkg-config --exists gstreamer-1.0 gio-2.0 glib-2.0 gobject-2.0
+  return 0
+fi
 mkdir -p "$sdk/lib" "$sdk/pkgconfig"
-unsquashfs -cat "$image" lib/libraylib.so.600 > "$sdk/lib/libraylib.so"
-export GIZLET_RAYLIB_LIB="$sdk/lib"
 # The Rust bindings need only the ABI, so supply linker metadata for exactly
 # the versioned GStreamer and GLib binaries extracted from the pinned image.
 for dep in glib-2.0 gobject-2.0 gio-2.0 gstreamer-1.0; do
