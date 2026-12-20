@@ -1,53 +1,25 @@
 #!/usr/bin/env bash
 set -euo pipefail
-
 cd "$(dirname "$0")/.."
-
-if [[ $# != 1 ]]; then
-  printf 'Usage: ./scripts/dev.sh {run|build|test|package}\n' >&2
-  exit 2
-fi
-
-flutter=flutter
-if [[ -n ${FLUTTER_SDK:-} ]]; then
-  flutter="$FLUTTER_SDK/bin/flutter"
-fi
-
-case "$1" in
-  run)
-    "$flutter" pub get --enforce-lockfile
-    if [[ $(uname -s) == Darwin ]]; then
-      exec "$flutter" run --no-pub -d macos
-    elif [[ $(uname -s) == Linux ]]; then
-      exec "$flutter" run --no-pub -d linux
-    else
-      printf 'Run on macOS or Linux desktop, or package on ARM64 Linux for Gizlet OS.\n' >&2
-      exit 2
-    fi
-    ;;
-  build)
-    "$flutter" pub get --enforce-lockfile
-    if [[ $(uname -s) == Darwin ]]; then
-      exec "$flutter" build macos --no-pub
-    elif [[ $(uname -s) == Linux ]]; then
-      exec "$flutter" build linux --no-pub
-    else
-      printf 'Build on macOS or Linux desktop, or package on ARM64 Linux for Gizlet OS.\n' >&2
-      exit 2
-    fi
-    ;;
+cmd=${1:-help}
+if [[ $# -gt 0 ]]; then shift; fi
+case $cmd in
+  run) exec cargo run --locked --release -- "$@" ;;
+  build) exec cargo build --release --locked ;;
   test)
-    exec bash tool/ci.sh test
-    ;;
+    cargo fmt --all --check
+    cargo clippy --all-targets --locked -- -D warnings
+    cargo test --locked ;;
   package)
-    if [[ $(uname -s) != Linux || $(uname -m) != aarch64 ]]; then
-      printf 'Use an ARM64 Linux host or the Store release workflow to build the handheld package.\n' >&2
-      exit 2
+    target=aarch64-unknown-linux-gnu
+    if [[ $# -gt 1 || ${1:-$target} != "$target" ]]; then echo "Expected $target" >&2; exit 2; fi
+    # shellcheck source=scripts/sdk.sh
+    source scripts/sdk.sh
+    if [[ $(uname -sm) == 'Linux aarch64' ]]; then
+      cargo build --target "$target" --features gizlet-os --release --locked
+    else
+      cargo zigbuild --target "$target.2.39" --features gizlet-os --release --locked
     fi
-    exec bash tool/ci.sh package
-    ;;
-  *)
-    printf 'Usage: ./scripts/dev.sh {run|build|test|package}\n' >&2
-    exit 2
-    ;;
+    "${PYTHON:-python3}" scripts/pack.py "target/$target/release/xmly" ;;
+  *) echo 'Usage: ./scripts/dev.sh run|test|build|package' >&2; exit 2 ;;
 esac

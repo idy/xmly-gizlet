@@ -1,0 +1,57 @@
+name: Handheld player
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [native-audio, main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions: {}
+concurrency:
+  group: handheld-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: gizlet/.github/.github/actions/version@latest
+      - name: Install desktop test tools and target image reader
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends cmake build-essential libclang-dev \
+            pkg-config libgl1-mesa-dev libx11-dev libxi-dev libxinerama-dev libxcursor-dev \
+            libxrandr-dev libwayland-dev libxkbcommon-dev wayland-protocols squashfs-tools \
+            libgstreamer1.0-dev gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+          rustup component add rustfmt clippy
+      - run: ./scripts/dev.sh test
+      - run: ./scripts/dev.sh package
+      - name: Check dynamic dependencies
+        run: |
+          readelf -d target/aarch64-unknown-linux-gnu/release/xmly | grep NEEDED
+          unzip -q dist/*.gzl -d "$RUNNER_TEMP/pocket"
+          cd "$RUNNER_TEMP/pocket"
+          test -x bin/xmly
+          sha256sum --check --strict CHECKSUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: gizlet-packages
+          path: dist/*.gzl
+          if-no-files-found: error
+          overwrite: true
+  store:
+    needs: build
+    if: >-
+      github.event_name != 'pull_request' &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    permissions:
+      contents: write
+      id-token: write
+    uses: gizlet/.github/.github/workflows/store-channels.yml@latest

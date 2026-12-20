@@ -1,80 +1,63 @@
 id = "dev.idy.xmly"
-name = "Ximalaya FM"
-version = "0.2.1"
+version = "0.3.0"
+name = "Ximalaya Pocket"
 kind = "app"
-runtime = 1
 category = "app"
-description = "Listen to Ximalaya audiobooks, crosstalk and podcasts on your Gizlet: press A to carry on where you stopped, play through whole albums in the background, sign in by QR code for your subscriptions and VIP, and search in pinyin."
 subcategories = ["media"]
-color = "#F86442"
-icon = "store/icon.png"
-pattern = "store/pattern.png"
-cover = "store/cover.png"
-screenshots = [
-  "store/screen-home.png",
-  "store/screen-album.png",
-  "store/screen-player.png",
-  "store/screen-search.png",
-  "store/screen-discover.png",
-]
+runtime = 1
 background = ["audio"]
+description = "A pocket player for public Ximalaya podcasts. Flip through sleeves, jump to an episode by number and resume listening with a single button. Independent client, no account or VIP support."
+color = "#FF8046"
+icon = "store/label.png"
+cover = "store/key-art.png"
+screenshots = ["store/rack.png", "store/tape.png", "store/chapters.png", "store/number.png", "store/find.png"]
 
 [names]
-zh-CN = "喜马拉雅 FM"
-
+zh-CN = "喜马拉雅随身听"
 [descriptions]
-zh-CN = "在 Gizlet 掌机上听喜马拉雅有声书、相声评书和播客：按 A 从上次停下的那一秒接着听，整本书连续播放、息屏后台不停，手机扫码登录同步订阅与 VIP，拼音首字母就能搜书。"
-
+zh-CN = "左右翻专辑，按 A 接着听。支持数字跳集、倍速、睡眠定时和后台播放。独立开发的喜马拉雅公开播客播放器，不支持账号登录或 VIP 节目。"
 [about]
-en = "store/about.md"
-zh-CN = "store/about.zh-CN.md"
+en = "store/listen.md"
+zh-CN = "store/listen.zh-CN.md"
 
 [[controls]]
 button = "dpad"
-action = "Move; in Now Playing, back 15 s / ahead 30 s"
-actions = { zh-CN = "移动；播放页左右键快退 15 秒 / 快进 30 秒" }
-
+action = "Browse, jump to a number or seek back 15s / forward 30s"
+actions = { zh-CN = "左右换专辑，下键选集。播放时左右快退 15 秒、快进 30 秒" }
 [[controls]]
 button = "a"
-action = "Open or play; play / pause in Now Playing"
-actions = { zh-CN = "打开或播放；播放页播放 / 暂停" }
-
+action = "Listen, pause, resume or confirm"
+actions = { zh-CN = "收听、暂停、继续或确认" }
 [[controls]]
 button = "b"
-action = "Back to where you came from"
-actions = { zh-CN = "返回上一层，回到原来的位置" }
-
-[[controls]]
-button = "l"
-action = "Previous tab, album page or episode"
-actions = { zh-CN = "上一个标签页、专辑页或上一集" }
-
-[[controls]]
-button = "r"
-action = "Next tab, album page or episode"
-actions = { zh-CN = "下一个标签页、专辑页或下一集" }
-
+action = "Back, open library or erase a search character"
+actions = { zh-CN = "返回，首页打开听单，搜索时退格" }
 [[controls]]
 button = "x"
-action = "Playback speed; episode order in an album"
-actions = { zh-CN = "切换倍速；专辑页切换正序 / 倒序" }
-
+action = "Search, clear, reverse episode order or change speed"
+actions = { zh-CN = "搜索、清空输入、切换选集顺序或调整倍速" }
 [[controls]]
 button = "y"
-action = "Play / pause; episode queue in Now Playing"
-actions = { zh-CN = "播放 / 暂停；播放页打开播放队列" }
-
+action = "Save, play a result, open queue or type on a phone"
+actions = { zh-CN = "收藏、播放选中专辑、打开队列或手机输入" }
+[[controls]]
+button = "l"
+action = "Previous page or episode. L2 jumps back 70 rows"
+actions = { zh-CN = "上一页或上一集，L2 向前跳 70 行" }
+[[controls]]
+button = "r"
+action = "Next page or episode. R2 jumps forward 70 rows"
+actions = { zh-CN = "下一页或下一集，R2 向后跳 70 行" }
 [[controls]]
 button = "start"
-action = "Open Now Playing"
-actions = { zh-CN = "打开正在播放页" }
-
+action = "Open player, toggle queue or submit search"
+actions = { zh-CN = "返回播放页、开关队列或搜索" }
 [[controls]]
 button = "select"
-action = "Sleep timer"
-actions = { zh-CN = "定时关闭" }
+action = "Set sleep timer or show the original album QR code"
+actions = { zh-CN = "睡眠定时，或显示原专辑页面二维码" }
 
 [[packages]]
 target = "aarch64-unknown-linux-gnu"
 tier = "lite"
-entry = "flutter-pi"
+entry = "bin/xmly"

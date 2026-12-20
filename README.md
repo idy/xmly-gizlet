@@ -1,77 +1,60 @@
-# Ximalaya FM (喜马拉雅 FM) for Gizlet
+# Ximalaya Pocket · 喜马拉雅随身听
 
-An audiobook, crosstalk and podcast player for Ximalaya on Gizlet handhelds (R36S, R36MAX2), built for listening every day: open it and press A to carry on where you stopped. Built with Flutter and [`flutter_gizlet`](https://github.com/gizlet/flutter_gizlet).
+A native, controller-first player for the public Ximalaya podcast catalog on Gizlet OS. This independent Rust implementation uses raylib 6, Gizlet Sans and the system GStreamer stack. It keeps the application ID `dev.idy.xmly`. The `native-audio` branch produces preview builds only.
 
-Install it from its [Gizlet Store page](https://gizlet.io/github.com/idy/xmly-gizlet). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+![Record shelf, player, episode list and number dial](store/preview.png)
 
-## Features
+## Start listening
 
-- **Pick up where you left off.** Home opens on the episode you were listening to; A resumes it to the second. Every episode keeps its own position, finished episodes get a check mark, and the Library's History lists every album you have started.
-- **Whole albums, not one page.** Playback runs on through all of an album's episodes, loading the next 30 as it goes, so a 1,000-episode audiobook plays from start to end. Resuming from Home or History opens the album at the episode's own page.
-- **Background playback.** `background = ["audio"]` and a `GizletMediaSession`: go home from the FN menu and keep listening with the screen off. The FN menu, the Now Playing page, headphones and Bluetooth remotes play, pause, seek, skip and pick episodes (a 200-episode window around the current one).
-- **Sign in with the Ximalaya app.** Scan a QR code to see your subscriptions, liked tracks and followed anchors and to play the VIP and purchased episodes your account can play. Free episodes play without signing in, and VIP albums say so before you try.
-- **Fast search without Chinese input.** The on-screen keyboard types pinyin and initials, and suggestions appear as you type: `santi` finds 三体, `gdg` finds 郭德纲. Trending searches come from Ximalaya. Phone search is the other fast path: scan a QR code on the same Wi-Fi and search with your phone's keyboard.
-- **Made for the handheld.** Every button has one job per screen, Back returns to the exact row you came from, speed (0.75×–2.0×) and the sleep timer (end of episode, 15, 30, 60 minutes) are one press away, and a dropped stream or expired link reconnects at the same second. The UI follows the Mali-G31 rules (no blur, no ink, animation isolated at 20 FPS) and lays out from 640×480 to any desktop window.
+Turn the record rack with Left and Right. Press **A** to play or resume. **Down** opens the episode list. In the list, press **Right** to dial an episode number. Select the digit with Left or Right and change it with Up or Down. **A** positions the list at that number. Press **A** again to start listening. **Left** in the list takes you back to your place.
+
+When you play a show, the two reels turn with the playback clock. The amount of tape moves from one reel to the other. **Select** opens the sleep timer. Choose the end of this episode or 10, 20, 30 or 60 minutes. The FN menu on devices with media session support can keep the audio playing in the background.
+
+## Sources and limits
+
+The nine initial shows link to public RSS feeds hosted by Ximalaya. Directory search uses the [iTunes Search API](https://developer.apple.com/library/archive/documentation/AudioVideo/Conceptual/iTuneSearchAPI/) in the Chinese storefront and keeps only Ximalaya feeds. A number opens the corresponding public album feed. The app plays published RSS audio enclosures. The contents, order and length of a feed may differ from the official app. The dial counts episodes available in the feed, starting with the oldest dated episode. A feed can disappear or offer only a subset of the show.
+
+No Ximalaya account, cloud library, VIP access, paid audio or offline audio download is included. Select on an album or unavailable feed displays a QR code pointing to the original page on your phone. The web player on gizlet.io restricts external network access, and the app requires native GStreamer and a device media session. Only the ARM64 handheld is a package target.
 
 ## Controls
 
-Controls come from [`gizlet/device-input`](https://github.com/gizlet/device-input), which applies `GIZLET_SWAP_AB` on Gizlet OS and the default keys on a desktop: arrows or W A S D for the D-pad, Space / Enter / K for A, Backspace / J for B, I for X, U for Y, Q / E for L1 / R1, Z / C for L2 / R2, O for Select, P for Start. Escape, Tab, F1–F12 and modifier keys are left to the system.
+The handheld and desktop read `gizlet-device-input`. Gizlet OS applies the A/B swap. No mouse is required. Desktop keys below are the defaults.
 
-| Button | Browsing | Album | Now Playing |
-| --- | --- | --- | --- |
-| D-pad | Move | Move; Right from the album info jumps to the playing episode | Left / Right: back 15 s / ahead 30 s |
-| A | Open / play | Play the episode | Play / pause |
-| B | Back | Back | Back (audio keeps playing); closes the queue |
-| L1 / R1 | Previous / next tab | Previous / next page | Previous / next episode |
-| L2 / R2 | | Ten pages back / ahead | |
-| X | Speed | Sort order | Speed |
-| Y | Play / pause | Play / pause | Episode queue |
-| Start | Now Playing | Now Playing | Episode queue |
-| Select | Sleep timer | Sleep timer | Sleep timer |
+| Button | Keyboard | Action |
+| --- | --- | --- |
+| D-pad | Arrows or WASD | Flip sleeves, choose an item or digit. In the player seek −15 / +30 seconds, Up opens the queue and Down returns to the rack |
+| A | Space, Enter, K | Play, pause, resume, confirm or retry |
+| B | Backspace, J | Back, library from the rack, backspace in search |
+| X | I | Search on the rack, reverse the list, clear search or cycle playback rates from 0.75× to 2× |
+| Y | U | Save a show, play a search result, open the queue or enter text on a phone |
+| L1 / R1 | Q / E | Previous / next record, page or episode. Choose keyboard or suggestions when searching |
+| L2 / R2 | Z / C | Move 70 rows in a long list |
+| Start | P | Player, queue or submit search |
+| Select | O | Sleep timer or link to the original album |
 
-On the on-screen keyboard, B deletes a letter and closes the keyboard once the text is empty.
+Search offers local pinyin suggestions for a small list of topics, recent searches and saved show names. Try `sgyy` for 三国演义. Use R1 to choose a suggestion, or Y for arbitrary Chinese text. The latter opens a single-use HTTP input page on a private IPv4 network. Use a trusted Wi-Fi network. Anyone who can read the QR link can send one search during its two-minute lifetime. Returning from the screen ends the session. The phone has no controls for playback, history or accounts.
 
-## Why there is no browser package
+The app sends approved search terms to the directory and requests public feeds, audio and artwork directly from their respective hosts. No intermediary server is needed. Covers are cached locally. Every profile has its own `native-v1` directory in `GIZLET_SAVE_DIR` (desktop fallback under `$XDG_DATA_HOME/dev.idy.xmly` or `~/.local/share/dev.idy.xmly`). Existing profiles, cookies and legacy save files are left untouched. The new player starts a fresh history. Bookmarks follow episode identifiers as feeds change. The last 40 shows and 5,000 episode positions are kept. `GIZLET_LANG` selects Chinese or English.
 
-Ximalaya's web endpoints send no CORS headers and need `Cookie` and `Referer` headers a browser will not let a page set, and the gizlet.io player blocks other origins. The app ships as a Gizlet OS package (`aarch64-unknown-linux-gnu`) and runs on macOS and Linux desktops for development.
+## Build and test
 
-## Run on a computer
+Use stable Rust with rustfmt and Clippy, CMake, Clang, pkg-config, and GStreamer with base, good and AAC decoding plugins. macOS development uses the command line tools and Homebrew `cmake pkg-config gstreamer`. The Linux CI workflow lists the Ubuntu development headers and plugins for offline tests. Install `gstreamer1.0-libav` for desktop AAC playback on Ubuntu. Add `GIZLET_FONT_DIR` pointing at the Runtime 1 fonts to preview the device typography.
 
-Install Flutter 3.47.0 or newer (CI packages with 3.47.0) on `PATH`, or set `FLUTTER_SDK`. The macOS build needs Xcode.
+| Command | Result |
+| --- | --- |
+| `./scripts/dev.sh run` | Open a resizable native desktop window |
+| `./scripts/dev.sh build` | Build the release executable with the locked dependencies |
+| `./scripts/dev.sh test` | Check formatting, run Clippy, run offline tests including real WAV playback through a synchronized silent sink |
+| `./scripts/dev.sh run --check-audio` | Opt in to real network playback, seek and rate checks for the nine initial shows, with silent output |
+| `./scripts/dev.sh run --capture OUTPUT` | Render Chinese or English previews using real public feeds, artwork and a silent pipeline. Use a separate `GIZLET_SAVE_DIR` for capture caches |
+| `./scripts/dev.sh package` | Build the ARM64 Linux executable and verify the `.gzl` in `dist/` |
 
-```sh
-./scripts/dev.sh run      # macOS or Linux desktop window
-./scripts/dev.sh build    # desktop build
-./scripts/dev.sh test     # flutter analyze and flutter test
-./scripts/dev.sh package  # Gizlet OS .gzl in dist/ (ARM64 Linux only)
-```
+Packaging needs Python 3.11+ (`PYTHON` can select it), curl and squashfs-tools. The SDK script reads the published Gizlet OS v0.28.0 Runtime 1 image and checks its SHA-256 against the [release manifest](https://github.com/gizlet/os/releases/tag/v0.28.0). Set `GIZLET_RUNTIME_IMAGE` to reuse that exact image offline. On a non-ARM64 Linux build host or a Mac, also install Zig, cargo-zigbuild and the Rust `aarch64-unknown-linux-gnu` target. Use a recent Runtime 1 with Gizlet Sans, `libraylib.so.600` and GStreamer. Without the optional `scaletempo` plugin, non-default speeds may change voice pitch.
 
-### Store screenshots
+## Project layout
 
-The screenshots are rendered from the app's widgets at 1024×768 with real content:
+`src/app.rs` owns navigation and focus. `src/ui/` draws the shelf, tape, menus and number dial. `src/catalog.rs` reads directory responses and RSS on workers. `src/audio.rs` owns the GStreamer pipeline. `src/player.rs` manages queue order, transport and timers. `src/media.rs` maps the moving 200-item system queue. `src/profile.rs` writes snapshots atomically. `src/search.rs` and `src/phone.rs` handle input.
 
-```sh
-dart --packages=.dart_tool/package_config.json tool/capture_data.dart   # fetches into build/capture/
-flutter test --no-pub tool/capture_screenshots.dart                     # writes store/screen-*.png
-```
+Branch builds are available as GitHub Actions artifacts. The Store job runs only on `main` or a release tag. A stable tag must match the plain version in `gizlet.toml` and refer to a commit on `main`.
 
-## Storage and privacy
-
-Sign-in cookies, positions, history, saved albums, search history, preferences and cached covers are kept under `$GIZLET_SAVE_DIR` on Gizlet OS (`~/Library/Application Support/dev.idy.xmly` on macOS, `$XDG_DATA_HOME/dev.idy.xmly` on Linux), and nowhere else. Phone search runs a server on the local network only while it is in use: it answers only the phone that scanned the QR code (a fresh random token each time) and stops after ten idle minutes.
-
-## Protocol and disclaimer
-
-The app talks to Ximalaya's web endpoints the way open-source projects such as [DIYgod/RSSHub](https://github.com/DIYgod/RSSHub) and [jerryqx/dsh-ximalaya](https://github.com/jerryqx/dsh-ximalaya) document them. It does not bypass payment or download audio: it plays what the signed-in account may play. It is an unofficial client for personal listening; the audio belongs to Ximalaya and its rights holders. Listening positions stay on the handheld, because the web endpoints offer no way to report them to the phone app.
-
-## Key files
-
-- `lib/src/api/xm_crypto.dart`, `xm_client.dart`: `xm-sign`, play URL decryption, QR sign-in, search and suggestions, categories, albums and episodes, the cloud library, and stream resolution.
-- `lib/src/audio/player_controller.dart`: the album-wide queue, positions, speed, sleep timer and reconnection. `media_session_bridge.dart` reports to Gizlet OS; `gizlet_audio_backend.dart` plays through flutter-pi's GStreamer `audioplayers` channel, `desktop_audio_backend.dart` through `video_player`.
-- `lib/src/storage/app_store.dart`: JSON state under `GIZLET_SAVE_DIR` and the cover cache.
-- `lib/src/companion/phone_companion.dart`: phone search.
-- `lib/src/ui/`: the screens; `input.dart` holds the button routing (`ButtonHandlers`) and focus helpers.
-- `tool/ci.sh`, `.github/workflows/store-ci.yml`: the ARM64 package build and Store release.
-
-## License
-
-[MIT](LICENSE). Bundled fonts keep their own licenses; see [ASSETS.md](ASSETS.md).
+Released under the [MIT License](LICENSE). See [ASSETS.md](ASSETS.md) for credits.

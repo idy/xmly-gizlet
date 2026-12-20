@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1920" height="1080" viewBox="0 0 1920 1080">
+ <defs>
+  <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#ff864d"/><stop offset=".8" stop-color="#ffc87e"/></linearGradient>
+  <linearGradient id="lake" x2="0" y2="1"><stop stop-color="#547e74"/><stop offset="1" stop-color="#162f31"/></linearGradient>
+  <linearGradient id="shell" x2=".3" y2="1"><stop stop-color="#476a60"/><stop offset="1" stop-color="#193533"/></linearGradient>
+  <pattern id="ridged" width="5" height="10" patternUnits="userSpaceOnUse"><path stroke="#0b2024" stroke-width="2" opacity=".4" d="M0 9h5"/></pattern>
+  <g id="pin"><circle r="11" fill="#071a1c"/><circle r="8" fill="#aab4a5"/><path stroke="#152324" stroke-width="3" d="M-7 0h14M0-7V7"/></g>
+  <g id="wheel"><circle r="63" fill="#102225"/><circle r="53" fill="#ffefd5"/><circle r="38" fill="#102225"/><g stroke="#ffefd5" stroke-width="12"><path id="teeth" d="M-45 0H-29M29 0H45"/><use xlink:href="#teeth" transform="rotate(60)"/><use xlink:href="#teeth" transform="rotate(120)"/></g></g>
+  <g id="bird" stroke="#1d4140" fill="none" stroke-linecap="round" stroke-width="6"><path d="M-41-10Q-10-8 0 9Q6-13 39-21"/></g>
+  <g id="tree" fill="#0e292b"><path d="M0-240l-25 74 13-7-28 70 19-11-32 69 29-14-42 59h132L24-59 53-45 21-114 40-103 12-173 25-166Z"/></g>
+ </defs>
+ <rect width="1920" height="1080" fill="url(#sky)"/>
+ <circle cx="965" cy="441" r="390" fill="#fff0bc"/>
+ <g stroke="#fff1ca" opacity=".7" stroke-width="9" stroke-linecap="round"><path d="M0 224h410M246 201h230M107 276h124M1552 132h240M1648 166h272M1416 311h320M1766 311h133"/></g>
+ <g fill="#d26945"><path d="M0 390L180 326 230 348 410 223 476 273 517 255 740 428 1160 518 1473 236 1535 298 1582 276 1803 487 1920 371V860H0Z"/></g>
+ <path fill="#ffe3a8" d="M350 265l60-42 66 50 41-18 78 61-79-31-35 19-55-47-6 42-23-29-57 18zM1377 322l96-86 62 62 47-22 122 116-108-72-94 23-30-63-5 27-42 9-84 57z"/>
+ <path fill="#547e70" d="M0 478l170-80 45 18 130-76 17 33 153 62 245 242 469-64 237-178 130-36 54-97 56 42 82-116 132 110v455H0z"/>
+ <path fill="#25514e" d="M0 338l87 56 49 73 137 64 121 40 177 150H0ZM1920 354l-223 200-119-48-94 54-149 160h585Z"/>
+ <path fill="url(#lake)" d="M0 691H1920V1080H0Z"/>
+ <path stroke="#f9d695" stroke-width="6" opacity=".55" d="M0 709h620M400 737h370M1420 714h500M1605 755h280M240 833h310M1520 805h205M316 780h450"/>
+ <path d="M0 612Q165 773 480 881L700 1080H0ZM1920 560Q1745 805 1430 931L1270 1080h650Z" fill="#0e292b"/>
+ <use xlink:href="#tree" transform="translate(40 740) scale(1.8)"/><use xlink:href="#tree" transform="translate(162 787) scale(1.35)"/><use xlink:href="#tree" transform="translate(257 845) scale(.98)"/><use xlink:href="#tree" transform="translate(329 858) scale(.78)"/><use xlink:href="#tree" transform="translate(1886 708) scale(1.3)"/><use xlink:href="#tree" transform="translate(1794 783) scale(1.6)"/><use xlink:href="#tree" transform="translate(1686 858) scale(.98)"/><use xlink:href="#tree" transform="translate(1590 900) scale(.65)"/>
+ <use xlink:href="#bird" transform="translate(492 157)"/><use xlink:href="#bird" transform="translate(574 104) scale(.6)"/><use xlink:href="#bird" transform="translate(1516 156) scale(.8)"/>
+ <g transform="translate(960 560) rotate(-8)">
+  <rect x="-563" y="-277" width="1126" height="640" rx="44" fill="#0c1b21" opacity=".54"/>
+  <rect x="-561" y="-325" width="1122" height="645" rx="44" fill="#102629" stroke="#0f2424" stroke-width="12"/>
+  <rect x="-555" y="-335" width="1110" height="625" rx="39" fill="url(#shell)" stroke="#668277" stroke-width="7"/>
+  <rect x="-530" y="-311" width="1060" height="565" rx="30" fill="url(#ridged)"/>
+  <rect x="-495" y="-281" width="990" height="438" rx="18" fill="#ffefd5"/>
+  <path fill="#ff733e" d="M-495-86h990V80h-990z"/><path fill="#edaf42" d="M-495 80h990v22h-990z"/><path fill="#e14f2f" d="M-495 102h990v22h-990z"/><path fill="#29524a" d="M-495 124h990v22h-990z"/>
+  <text x="0" y="-142" font-family="Hiragino Sans GB,PingFang SC,Noto Sans CJK SC,sans-serif" font-size="133" font-weight="bold" fill="#122727" text-anchor="middle">喜马拉雅 FM</text>
+  <text x="-426" y="30" font-family="Arial,sans-serif" font-size="86" font-weight="bold" text-anchor="middle" fill="#112526">A</text>
+  <rect x="-350" y="-74" width="700" height="162" rx="81" fill="#83978a" stroke="#102325" stroke-width="16"/>
+  <use xlink:href="#wheel" transform="translate(-242 7) rotate(16)"/><use xlink:href="#wheel" transform="translate(242 7) rotate(-14)"/>
+  <path stroke="#172a2c" stroke-width="6" d="M-60-21v56m20-42v28m20-28v28M0-21v56M20-7v28M40-7v28M60-21v56"/>
+  <path stroke="#142b28" stroke-width="10" stroke-linecap="round" d="M386-9v30m17-48v64m17-80v94m17-64v30m17-46v62"/>
+  <path fill="#1c3836" stroke="#476b61" stroke-width="5" d="M-375 286l34-92h682l34 92Z"/>
+  <use xlink:href="#pin" x="-516" y="-295"/><use xlink:href="#pin" x="516" y="-295"/><use xlink:href="#pin" x="-516" y="250"/><use xlink:href="#pin" x="516" y="250"/><use xlink:href="#pin" x="0" y="177"/>
+  <g fill="#091d1e"><circle cx="-284" cy="246" r="19"/><circle cx="284" cy="246" r="19"/><rect x="-218" y="220" width="26" height="33" rx="6"/><rect x="192" y="220" width="26" height="33" rx="6"/><rect x="-88" y="228" width="176" height="12" rx="6"/></g>
+ </g>
+</svg>
